@@ -1,0 +1,74 @@
+"""Web server: serves the falling-notes UI and an audio -> MIDI endpoint.
+
+Run from the piano-trainer folder:
+  .venv\\Scripts\\python -m uvicorn backend.app:app --port 8000
+then open http://localhost:8000
+"""
+from __future__ import annotations
+
+import shutil
+import tempfile
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import transcribe as tx
+
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+MAX_UPLOAD = 200 * 1024 * 1024
+
+app = FastAPI(title="Piano Trainer")
+
+
+@app.middleware("http")
+async def revalidate(request, call_next):
+    # Without this, browsers may keep running old JS after the app is updated.
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
+@app.get("/api/status")
+def status():
+    info = tx.engine_status()
+    try:
+        info["device"] = tx.device()
+    except ImportError:
+        info["device"] = None
+    return info
+
+
+@app.post("/api/transcribe")
+def transcribe(
+    file: UploadFile = File(...),
+    separate: bool = Form(False),
+    engine: str = Form("transkun"),
+):
+    # Plain `def`: FastAPI runs it in a worker thread, so the long model run
+    # does not block the server.
+    if engine not in tx.ENGINES:
+        raise HTTPException(400, f"engine must be one of {tx.ENGINES}")
+    if not tx.engine_status().get(engine):
+        raise HTTPException(400, f"engine {engine!r} is not installed on the server")
+    if separate and not tx.engine_status()["demucs"]:
+        raise HTTPException(400, "Demucs is not installed on the server")
+
+    suffix = Path(file.filename or "audio").suffix or ".wav"
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / f"upload{suffix}"
+        with open(src, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        if src.stat().st_size > MAX_UPLOAD:
+            raise HTTPException(413, "file too large (200 MB max)")
+        try:
+            midi = tx.transcribe_file(src, separate=separate, engine=engine)
+        except Exception as e:  # surface model/audio errors to the UI
+            raise HTTPException(500, f"{type(e).__name__}: {e}") from e
+
+    name = Path(file.filename or "song").stem + ".mid"
+    return FileResponse(midi, media_type="audio/midi", filename=name)
+
+
+app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")

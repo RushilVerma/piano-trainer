@@ -1,0 +1,13 @@
+# torch is expected to be installed already (CUDA build recommended):
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+soundfile>=0.12
+librosa>=0.10
+audioread>=3.0  # imported by piano_transcription_inference, not declared by it
+mido>=1.3
+piano_transcription_inference>=0.0.6
+demucs>=4.0.1
+# optional second engine (newer, often more accurate on solo piano)
+transkun>=2.0

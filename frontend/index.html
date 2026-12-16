@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Piano Trainer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="group">
+      <label class="btn primary">Open song…
+        <input id="file" type="file" accept="audio/*,.mid,.midi" hidden>
+      </label>
+      <button id="demo" class="btn">Demo</button>
+      <span class="sep"></span>
+      <label title="Model that turns audio into notes">Engine
+        <select id="engine">
+          <option value="cover_full">Piano cover (songs with vocals)</option>
+          <option value="transkun">Transkun (piano recordings)</option>
+          <option value="bytedance">ByteDance (piano recordings)</option>
+        </select>
+      </label>
+      <label title="Run Demucs first to pull the piano out of a full mix (vocals, drums…)">
+        <input id="separate" type="checkbox"> Isolate piano
+      </label>
+      <a id="download" class="btn" hidden>Download MIDI</a>
+    </div>
+    <div id="status" class="status">Open an audio file (mp3/wav/flac) or a MIDI file.</div>
+  </header>
+
+  <header class="bar">
+    <div class="group">
+      <label title="Easy and Medium leave out notes; Hard keeps them all">Level
+        <select id="level">
+          <option value="easy">Easy</option>
+          <option value="medium">Medium</option>
+          <option value="hard">Hard (all notes)</option>
+        </select>
+      </label>
+      <span class="sep"></span>
+      <label>My piano
+        <select id="preset"></select>
+      </label>
+      <span id="customRange" hidden>
+        <input id="low" size="4" value="C2" title="Lowest key, e.g. C2"> –
+        <input id="high" size="4" value="C7" title="Highest key, e.g. C7">
+      </span>
+      <button id="learn" class="btn" title="Press the lowest key, then the highest key on your MIDI keyboard">Learn from keyboard</button>
+      <span class="sep"></span>
+      <label>Transpose
+        <button class="btn sm" data-tr="-1">−</button><output id="trOut">0</output><button class="btn sm" data-tr="1">+</button>
+      </label>
+      <button id="autoOct" class="btn" title="Shift the whole song by octaves to fit your keyboard best">Auto-fit octave</button>
+      <span class="sep"></span>
+      <label>Hands
+        <select id="handMode">
+          <option value="split">Split at</option>
+          <option value="track">By MIDI track</option>
+        </select>
+      </label>
+      <input id="split" size="4" value="C4" title="Notes at or above this key are right hand">
+    </div>
+    <div id="fitInfo" class="status"></div>
+  </header>
+
+  <main>
+    <canvas id="view"></canvas>
+    <div id="busy" class="busy" hidden><div class="spinner"></div><div id="busyText">Transcribing…</div></div>
+  </main>
+
+  <footer class="bar">
+    <div class="group">
+      <button id="play" class="btn primary wide" title="Space">▶ Play</button>
+      <button id="restart" class="btn" title="Home">⏮</button>
+      <input id="seek" type="range" min="0" max="1" step="0.01" value="0">
+      <span id="time" class="mono">0:00 / 0:00</span>
+      <label>Speed
+        <select id="speed">
+          <option>0.25</option><option>0.5</option><option>0.75</option>
+          <option selected>1</option><option>1.25</option><option>1.5</option>
+        </select>
+      </label>
+      <label>Zoom <input id="zoom" type="range" min="1" max="8" step="0.5" value="3" title="Seconds of music visible"></label>
+    </div>
+    <div class="group">
+      <label>I play
+        <select id="practice">
+          <option value="">Nothing (watch)</option>
+          <option value="LR">Both hands</option>
+          <option value="R">Right hand</option>
+          <option value="L">Left hand</option>
+        </select>
+      </label>
+      <label title="Stop at each note until you press the right keys"><input id="wait" type="checkbox"> Wait for me</label>
+      <label title="Don't play the notes of the hand(s) you are practicing"><input id="mute" type="checkbox" checked> Mute my part</label>
+      <button id="midi" class="btn">Connect MIDI</button>
+      <span id="score" class="mono"></span>
+    </div>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
