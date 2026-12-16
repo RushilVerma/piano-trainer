@@ -31,7 +31,8 @@ BYTEDANCE_URL = (
     "CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1"
 )
 
-ENGINES = ("bytedance", "transkun", "cover_full")
+ENGINES = ("auto", "bytedance", "transkun", "cover_full")
+VOCAL_TIME = 0.15  # "auto": sung for more than this share of the song means it needs a cover
 
 _gpu_lock = threading.Lock()  # one model run at a time; the GPU has limited memory
 _models: dict[str, object] = {}  # loaded models are kept between requests
@@ -55,6 +56,7 @@ def engine_status() -> dict[str, bool]:
         "bytedance": importlib.util.find_spec("piano_transcription_inference") is not None,
         "transkun": importlib.util.find_spec("transkun") is not None,
         "demucs": importlib.util.find_spec("demucs") is not None,
+        "auto": all(importlib.util.find_spec(m) is not None for m in ("demucs", "transkun")),
         "cover_full": all(importlib.util.find_spec(m) is not None for m in ("demucs", "transkun")),
     }
 
@@ -107,13 +109,24 @@ def separate_stems(src: Path) -> tuple[dict, int]:
     return {name: sources[i].cpu().numpy() for i, name in enumerate(model.sources)}, model.samplerate
 
 
-def separate_piano(src: Path, dst_wav: Path) -> Path:
-    stems, sr = separate_stems(src)
-    write_wav(dst_wav, stems["piano"], sr)
-    return dst_wav
+def has_vocals(stems: dict) -> bool:
+    """Is someone singing for a real part of the song?"""
+    import numpy as np
+
+    hop = 4410  # about 0.1 s
+    n = next(iter(stems.values())).shape[1]
+    power = {k: np.array([np.mean(v[:, i:i + hop] ** 2) for i in range(0, n - hop, hop)])
+             for k, v in stems.items()}
+    total = sum(power.values())
+    heard = total > 0.02 * np.percentile(total, 95)  # skip silence
+    if not heard.any():
+        return False
+    share = float(np.mean(power["vocals"][heard] > 0.15 * total[heard]))
+    log(f"vocals in {share:.0%} of the song")
+    return share > VOCAL_TIME
 
 
-def transcribe_cover(src: Path, midi_out: Path) -> None:
+def transcribe_cover(src: Path, midi_out: Path, separated: tuple | None = None) -> None:
     """Piano arrangement of a song with vocals (see cover.py)."""
     import librosa
     import mido
@@ -123,7 +136,7 @@ def transcribe_cover(src: Path, midi_out: Path) -> None:
     except ImportError:  # run as a script
         import cover
 
-    stems, sr = separate_stems(src)
+    stems, sr = separated or separate_stems(src)
     mono = {k: librosa.resample(v.mean(0), orig_sr=sr, target_sr=cover.SR) for k, v in stems.items()}
     # transcribe the instruments alone (no voice or drums) for the left hand
     with tempfile.TemporaryDirectory() as td:
@@ -185,33 +198,50 @@ def transcribe_transkun(audio_path: Path, midi_out: Path) -> None:
 
 # ---------------------------------------------------------------- public API
 
-def transcribe_file(src: Path, separate: bool = False, engine: str = "transkun") -> Path:
-    """Transcribe an audio file and return the path to a cached MIDI file."""
+def transcribe_file(src: Path, separate: bool = False, engine: str = "auto") -> tuple[Path, str]:
+    """Transcribe an audio file. Returns (cached MIDI path, engine actually used).
+
+    "auto" picks "cover_full" for songs with singing, else Transkun on the isolated piano.
+    """
     if engine not in ENGINES:
         raise ValueError(f"unknown engine {engine!r}; choose from {ENGINES}")
-    if engine == "cover_full":
-        separate = False  # it does its own separation
     digest = hashlib.sha1(src.read_bytes()).hexdigest()[:16]
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    out = CACHE_DIR / f"{digest}_{engine}_{'sep' if separate else 'raw'}.mid"
-    if out.exists():
-        log(f"cache hit {out.name}")
-        return out
 
     with _gpu_lock, tempfile.TemporaryDirectory() as td:
-        audio = src
-        if separate:
-            audio = separate_piano(src, Path(td) / "piano.wav")
+        stems = None
+        if engine == "auto":
+            choice = CACHE_DIR / f"{digest}_auto.txt"
+            if choice.exists():
+                engine = choice.read_text().strip()
+            else:
+                stems = separate_stems(src)
+                engine = "cover_full" if has_vocals(stems[0]) else "transkun"
+                choice.write_text(engine)
+            separate = engine == "transkun"
+            log(f"auto -> {engine}")
+        if engine == "cover_full":
+            separate = False  # it does its own separation
+
+        out = CACHE_DIR / f"{digest}_{engine}_{'sep' if separate else 'raw'}.mid"
+        if out.exists():
+            log(f"cache hit {out.name}")
+            return out, engine
+
         tmp_mid = Path(td) / "out.mid"
         if engine == "cover_full":
-            transcribe_cover(audio, tmp_mid)
-        elif engine == "bytedance":
-            transcribe_bytedance(audio, tmp_mid)
+            transcribe_cover(src, tmp_mid, stems)
         else:
-            transcribe_transkun(audio, tmp_mid)
+            audio = src
+            if separate:
+                stems = stems or separate_stems(src)
+                audio = Path(td) / "piano.wav"
+                write_wav(audio, stems[0]["piano"], stems[1])
+            run = transcribe_bytedance if engine == "bytedance" else transcribe_transkun
+            run(audio, tmp_mid)
         shutil.copyfile(tmp_mid, out)
     log(f"done -> {out.name}")
-    return out
+    return out, engine
 
 
 def main() -> None:
@@ -219,9 +249,9 @@ def main() -> None:
     p.add_argument("audio", type=Path)
     p.add_argument("midi_out", type=Path)
     p.add_argument("--separate", action="store_true", help="isolate piano with Demucs first")
-    p.add_argument("--engine", choices=ENGINES, default="transkun")
+    p.add_argument("--engine", choices=ENGINES, default="auto")
     a = p.parse_args()
-    shutil.copyfile(transcribe_file(a.audio, a.separate, a.engine), a.midi_out)
+    shutil.copyfile(transcribe_file(a.audio, a.separate, a.engine)[0], a.midi_out)
     print(a.midi_out)
 
 

@@ -40,7 +40,8 @@ python -m venv .venv
 ## Use
 
 - **Open song…** (or drag and drop): mp3, wav, flac, ogg, or a `.mid` file. m4a/aac need ffmpeg on PATH.
-- **Engine:** **Piano cover** (default) for songs with vocals: the sung tune in the right hand, the
+- **Engine:** **Auto** (default) listens for singing and picks one of the two below (piano pieces get
+  Transkun on the isolated piano). **Piano cover** is for songs with vocals: the sung tune in the right hand, the
   bass and a thinned backing pattern in the left. **Transkun** or **ByteDance** (also detects the
   sustain pedal) for recordings of a real piano.
 - **Isolate piano:** turn on for songs with vocals or drums (Demucs).

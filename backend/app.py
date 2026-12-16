@@ -44,7 +44,7 @@ def status():
 def transcribe(
     file: UploadFile = File(...),
     separate: bool = Form(False),
-    engine: str = Form("transkun"),
+    engine: str = Form("auto"),
 ):
     # Plain `def`: FastAPI runs it in a worker thread, so the long model run
     # does not block the server.
@@ -63,12 +63,12 @@ def transcribe(
         if src.stat().st_size > MAX_UPLOAD:
             raise HTTPException(413, "file too large (200 MB max)")
         try:
-            midi = tx.transcribe_file(src, separate=separate, engine=engine)
+            midi, used = tx.transcribe_file(src, separate=separate, engine=engine)
         except Exception as e:  # surface model/audio errors to the UI
             raise HTTPException(500, f"{type(e).__name__}: {e}") from e
 
     name = Path(file.filename or "song").stem + ".mid"
-    return FileResponse(midi, media_type="audio/midi", filename=name)
+    return FileResponse(midi, media_type="audio/midi", filename=name, headers={"X-Engine": used})
 
 
 app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")

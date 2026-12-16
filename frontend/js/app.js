@@ -9,13 +9,14 @@ const $ = (id) => document.getElementById(id);
 const STORE = "pianoTrainer.v1";
 const HIT_WINDOW = 0.3; // seconds either side of a note that still counts as on time
 
+const SELF_SEPARATING = ["auto", "cover_full"];
 const settings = Object.assign(
   { preset: "88", low: 36, high: 96, transpose: 0, handMode: "split", split: 60, speed: 1,
-    zoom: 3, practice: "", wait: false, mute: true, engine: "cover_full", separate: false, level: "hard" },
+    zoom: 3, practice: "", wait: false, mute: true, engine: "auto", separate: false, level: "hard" },
   JSON.parse(localStorage.getItem(STORE) || "{}"),
 );
-// Saved settings from before the cover became the default: switch them once.
-if (!settings.coverV4) Object.assign(settings, { engine: "cover_full", level: "hard", coverV4: true });
+// Saved settings from before "auto" existed: switch them once.
+if (!settings.autoDefault) Object.assign(settings, { engine: "auto", level: "hard", autoDefault: true });
 const save = () => localStorage.setItem(STORE, JSON.stringify(settings));
 
 const renderer = new Renderer($("view"));
@@ -219,11 +220,11 @@ async function openFile(file) {
   const form = new FormData();
   form.append("file", file);
   form.append("engine", settings.engine);
-  form.append("separate", settings.separate && settings.engine !== "cover_full" ? "true" : "false");
+  form.append("separate", settings.separate && !SELF_SEPARATING.includes(settings.engine) ? "true" : "false");
   const started = performance.now();
   const tick = setInterval(() => {
     const s = Math.round((performance.now() - started) / 1000);
-    $("busyText").textContent = `${settings.engine === "cover_full" ? "Arranging" : settings.separate ? "Isolating piano + transcribing" : "Transcribing"} “${file.name}”… ${s}s`
+    $("busyText").textContent = `${SELF_SEPARATING.includes(settings.engine) ? "Listening to and converting" : settings.separate ? "Isolating piano + transcribing" : "Transcribing"} “${file.name}”… ${s}s`
       + (s > 20 ? "\n(first run also downloads the models)" : "");
   }, 250);
   $("busy").hidden = false;
@@ -235,10 +236,17 @@ async function openFile(file) {
       throw new Error(detail);
     }
     const blob = await res.blob();
-    loadSong(parseMidi(await blob.arrayBuffer()), `${file.name} (transcribed with ${settings.engine})`);
-    if (form.get("separate") === "true" && fitted.total < fitted.duration) { // under 1 note/s
+    const used = res.headers.get("X-Engine");
+    const how = used === "cover_full" ? "piano cover, singing detected"
+      : settings.engine === "auto" ? "isolated piano with Transkun, no singing detected" : used;
+    loadSong(parseMidi(await blob.arrayBuffer()), `${file.name} (${how})`);
+    if (used !== "cover_full" && (form.get("separate") === "true" || settings.engine === "auto") && fitted.total < fitted.duration) { // under 1 note/s
+      // In Auto the checkbox is disabled, so the way out is to pick an engine by hand.
+      const fix = form.get("engine") === "auto"
+        ? "Set Engine to Transkun, leave “Isolate piano” unticked"
+        : "Untick it";
       setStatus(`“Isolate piano” found only ${fitted.total} notes, so there will be long silences. `
-        + "Untick it and open the file again.", true);
+        + `${fix} and open the file again.`, true);
     }
     const a = $("download");
     if (a.href) URL.revokeObjectURL(a.href);
@@ -315,8 +323,8 @@ function syncControls() {
   $("wait").checked = settings.wait;
   $("mute").checked = settings.mute;
   $("engine").value = settings.engine;
-  $("separate").checked = settings.separate && settings.engine !== "cover_full";
-  $("separate").disabled = settings.engine === "cover_full"; // it always separates
+  $("separate").checked = settings.separate && !SELF_SEPARATING.includes(settings.engine);
+  $("separate").disabled = SELF_SEPARATING.includes(settings.engine);
 }
 
 for (const [key, p] of PRESETS) $("preset").add(new Option(p.label, key));
