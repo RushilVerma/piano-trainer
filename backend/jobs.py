@@ -27,6 +27,7 @@ class Job:
     title: str = ""
     download: float = 0.0  # 0..1
     error: str = ""
+    failed_at: str = ""  # the stage that was running when it failed
     midi: Path | None = None
     engine_used: str = ""
     started: float = field(default_factory=time.monotonic)
@@ -35,7 +36,7 @@ class Job:
     def view(self) -> dict:
         return {
             "id": self.id, "stage": self.stage, "title": self.title, "download": round(self.download, 3),
-            "error": self.error, "engine": self.engine_used, "elapsed": round(time.monotonic() - self.started, 1),
+            "error": self.error, "failed_at": self.failed_at, "engine": self.engine_used, "elapsed": round(time.monotonic() - self.started, 1),
         }
 
 
@@ -80,5 +81,5 @@ def run(job: Job) -> None:
     except yt.Cancelled:
         job.stage = "cancelled"
     except Exception as e:  # shown to the user on the loading page
-        job.error = str(e) if isinstance(e, yt.YoutubeError) else f"{type(e).__name__}: {e}"
-        job.stage = "error"
+        job.error = str(e) if isinstance(e, yt.YoutubeError) else f"{type(e).__name__}: {yt.clean_error(e)}"
+        job.failed_at, job.stage = job.stage, "error"

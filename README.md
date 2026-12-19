@@ -69,7 +69,9 @@ On the practice page:
   (`A S D F…` white, `W E T Y U` black, `Z`/`X` octave). `Space` play/pause, arrows seek.
 
 m4a/aac files you open yourself need ffmpeg on PATH. YouTube downloads do not: `imageio-ffmpeg` bundles one.
-If YouTube search or download starts failing, update yt-dlp: `.venv\Scripts\pip install -U yt-dlp`.
+YouTube downloads work best with a JavaScript runtime installed (Node.js, Deno or Bun): without one YouTube
+often answers `403 Forbidden`. The app finds `node` on PATH by itself, and a failed download is retried 3 times.
+If search or download still fails, update yt-dlp: `.venv\Scripts\pip install -U "yt-dlp[default]"`.
 Downloading from YouTube may go against its Terms of Service; use it for personal practice.
 
 Models download on first use. Transcriptions and downloaded audio are cached in `backend/cache/`

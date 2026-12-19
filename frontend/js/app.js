@@ -321,12 +321,18 @@ function setSteps({ stage, download, elapsed }) {
   $("loadNote").textContent = tx && elapsed > 20 ? "The first run also downloads the models, which can take a few minutes." : "";
 }
 
-function loadingFailed(message) {
+function loadingFailed(message, failedAt = "") {
   $("loadErr").textContent = message;
   $("loadErr").hidden = false;
   $("loadBack").hidden = false;
   $("loadCancel").hidden = true;
-  $("stepDl").className = "step"; $("stepTx").className = "step";
+  // Mark the step that broke; the one before it finished, the one after never started.
+  const inDownload = failedAt === "downloading" || failedAt === "queued";
+  $("stepDl").className = "step " + (inDownload ? "failed" : "done");
+  $("stepTx").className = "step " + (inDownload ? "" : "failed");
+  $("dlPct").textContent = inDownload ? "failed" : "done";
+  $("txTime").textContent = inDownload ? "" : "failed";
+  $("loadNote").textContent = "";
 }
 
 function finishSong(blob, used, name, { engine, separate }) {
@@ -366,7 +372,7 @@ async function startYoutube(item) {
       if (mine.cancelled) return;
       if (job.title) $("loadTitle").textContent = job.title;
       setSteps(job);
-      if (job.stage === "error") throw new Error(job.error);
+      if (job.stage === "error") { loadingFailed(job.error, job.failed_at); return; }
       if (job.stage === "cancelled") return;
       if (job.stage === "done") {
         res = await fetch(`/api/jobs/${mine.jobId}/midi`);

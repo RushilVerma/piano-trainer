@@ -75,6 +75,9 @@ h3 { font-size: 12px; margin: 18px 0 6px; text-transform: uppercase; letter-spac
 .step.active { color: #e8ecf0; }
 .step.active .dot { background: #17c48a; box-shadow: 0 0 0 4px rgba(23,196,138,.2); }
 .step.done { color: #8e97a2; }
+.step.failed { color: #ff8a7a; }
+.step.failed .dot { background: #ff6b5b; }
+.step.failed .bar-fill { width: 100%; background: #ff6b5b; opacity: 1; animation: none; margin-left: 0; }
 .step.done .dot { background: #128a63; }
 .bar-track { grid-column: 2 / 4; height: 6px; background: #1b1f24; border-radius: 3px; overflow: hidden; }
 .bar-fill { height: 100%; width: 0; background: #17c48a; transition: width .3s; }

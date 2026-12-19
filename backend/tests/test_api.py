@@ -76,6 +76,7 @@ def test_download_error_is_reported(fakes):
     fakes["error"] = "Download failed: blocked"
     done = wait_done(client.post("/api/jobs", json={"video_id": VID}).json()["id"])
     assert done["stage"] == "error" and "blocked" in done["error"]
+    assert done["failed_at"] == "downloading"
 
 
 def test_bad_requests():

@@ -101,3 +101,55 @@ def test_download_cancel(fake):
     fake["info"] = {"id": "dQw4w9WgXcQ", "title": "Song", "duration": 200}
     with pytest.raises(yt.Cancelled):
         yt.download_audio("dQw4w9WgXcQ", cancelled=lambda: True)
+
+
+def test_clean_error_strips_colour_codes():
+    assert yt.clean_error("\x1b[0;31mERROR:\x1b[0m HTTP Error 403: Forbidden") == "ERROR: HTTP Error 403: Forbidden"
+    assert yt.clean_error("[0;31mERROR:[0m 403") == "ERROR: 403"  # when the escape byte was lost in a copy
+
+
+def test_download_retries_then_succeeds(fake, monkeypatch):
+    monkeypatch.setattr(yt, "RETRY_DELAY", 0)
+    fake["info"] = {"id": "dQw4w9WgXcQ", "title": "Song", "duration": 200}
+    real = FakeYDL.process_ie_result
+    tries = []
+
+    def flaky(self, info, download=True):
+        tries.append(1)
+        if len(tries) < 3:
+            raise RuntimeError("HTTP Error 403: Forbidden")
+        return real(self, info, download)
+
+    monkeypatch.setattr(FakeYDL, "process_ie_result", flaky)
+    path, _ = yt.download_audio("dQw4w9WgXcQ")
+    assert len(tries) == 3 and path.exists()
+
+
+def test_download_gives_up_with_a_clean_message(fake, monkeypatch):
+    monkeypatch.setattr(yt, "RETRY_DELAY", 0)
+    fake["info"] = {"id": "dQw4w9WgXcQ", "title": "Song", "duration": 200}
+
+    def always_403(self, info, download=True):
+        raise RuntimeError("\x1b[0;31mERROR:\x1b[0m HTTP Error 403: Forbidden")
+
+    monkeypatch.setattr(FakeYDL, "process_ie_result", always_403)
+    with pytest.raises(yt.YoutubeError) as e:
+        yt.download_audio("dQw4w9WgXcQ")
+    assert e.value.status == 502 and "after 3 tries" in str(e.value)
+    assert "403" in str(e.value) and "\x1b" not in str(e.value) and "[0;31m" not in str(e.value)
+    assert sum(c[0] == "extract" for c in fake["calls"]) == 3  # a fresh extraction each time
+
+
+def test_a_too_long_video_is_not_retried(fake, monkeypatch):
+    monkeypatch.setattr(yt, "RETRY_DELAY", 0)
+    fake["info"] = {"id": "dQw4w9WgXcQ", "title": "Long", "duration": yt.MAX_DURATION + 1}
+    with pytest.raises(yt.YoutubeError):
+        yt.download_audio("dQw4w9WgXcQ")
+    assert sum(c[0] == "extract" for c in fake["calls"]) == 1
+
+
+def test_js_runtime_is_passed_when_one_is_installed(monkeypatch):
+    monkeypatch.setattr(yt.shutil, "which", lambda name: "/bin/node" if name == "node" else None)
+    assert yt._js_runtimes() == {"node": {"path": "/bin/node"}}
+    monkeypatch.setattr(yt.shutil, "which", lambda name: None)
+    assert yt._js_runtimes() == {}

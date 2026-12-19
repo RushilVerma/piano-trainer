@@ -11,7 +11,7 @@ piano_transcription_inference>=0.0.6
 demucs>=4.0.1
 # optional second engine (newer, often more accurate on solo piano)
 transkun>=2.0
-yt-dlp>=2024.1  # YouTube search and audio download; update often: it breaks when YouTube changes
+yt-dlp[default]>=2025.11  # YouTube search and download (the extra adds the JS challenge solver); update often
 imageio-ffmpeg>=0.5  # bundled ffmpeg for yt-dlp (nothing needed on PATH)
 
 # tests
