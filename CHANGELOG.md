@@ -4,6 +4,13 @@ What changed in each release, newest first. The number at the top must match the
 (a test checks this). To release: add an entry here, change `VERSION`, run
 `python -m desktop.build_zip`, and commit them together.
 
+## Unreleased
+
+### Added
+- A JavaScript port of Transkun's front end, decoding and segment stitching (`frontend/js/transkun/`), plus
+  `tools/export_transkun_onnx.py` for the network. Not used by the page yet: the website still writes notes with
+  Basic Pitch. Checked against PyTorch Transkun on a 30 s clip: all 137 notes matched, velocities identical.
+
 ## [1.0.0] - 2026-12-19
 
 First release: a website and a Windows desktop app.
