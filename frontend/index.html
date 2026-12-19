@@ -125,6 +125,11 @@
         </label>
         <label title="Stop at each note until you press the right keys"><input id="wait" type="checkbox"> Wait for me</label>
         <label title="Don't play the notes of the hand(s) you are practicing"><input id="mute" type="checkbox" checked> Mute my part</label>
+        <label class="voice" title="Sound of the keys">Voice
+          <button id="voicePrev" class="btn sm" aria-label="Previous voice">◀</button>
+          <select id="voice"></select>
+          <button id="voiceNext" class="btn sm" aria-label="Next voice">▶</button>
+        </label>
         <button id="midi" class="btn">Connect MIDI</button>
         <span id="score" class="mono"></span>
       </div>

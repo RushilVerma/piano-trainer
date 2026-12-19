@@ -68,7 +68,7 @@ export function layoutKeys(low, high, width) {
 const MODELS = {
   "Generic": [["88-key piano", 88], ["76-key keyboard", 76], ["73-key keyboard", 73], ["61-key keyboard", 61],
     ["49-key keyboard", 49], ["37-key keyboard", 37], ["32-key keyboard", 32], ["25-key keyboard", 25]],
-  "Yamaha": [["P-45", 88], ["P-125", 88], ["P-225", 88], ["PSR-E373", 61], ["PSR-E473", 61], ["PSR-EW310", 76],
+  "Yamaha": [["PSR-F52", 61], ["P-45", 88], ["P-125", 88], ["P-225", 88], ["PSR-E373", 61], ["PSR-E473", 61], ["PSR-EW310", 76],
     ["PSR-EW410", 76]],
   "Casio": [["CDP-S160", 88], ["PX-S1100", 88], ["CT-S300", 61], ["CT-S1", 61], ["CT-X700", 61], ["LK-S250", 61]],
   "Roland": [["FP-10", 88], ["FP-30X", 88], ["RD-88", 88], ["FA-07", 76], ["GO:KEYS", 61], ["A-49", 49]],
@@ -82,6 +82,8 @@ const MODELS = {
   "Arturia": [["KeyLab 61", 61], ["KeyLab 49", 49], ["MiniLab 3", 25]],
   "Native Instruments": [["Komplete Kontrol S88", 88], ["Komplete Kontrol S61", 61], ["Komplete Kontrol S49", 49]],
 };
+
+export const DEFAULT_KEYBOARD = "Yamaha PSR-F52"; // 61 keys
 
 export const KEYBOARD_MODELS = Object.entries(MODELS).flatMap(([brand, list]) =>
   list.map(([name, keys]) => ({ name: brand === "Generic" ? name : `${brand} ${name}`, keys })));

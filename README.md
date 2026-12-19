@@ -51,8 +51,9 @@ The app has three pages:
 The **⚙ Settings** button (top right of every page) holds:
 
 - **Instrument** – the word added to every search (piano, piano cover, keyboard…).
-- **Keyboard model** – search a keyboard (Yamaha P-125, Casio CT-S300, “61”…) to set your key range. The key
-  counts are from the makers' specs as I remember them; check yours or use a custom range.
+- **Keyboard model** – search a keyboard (Yamaha P-125, Casio CT-S300, “61”…) to set your key range. The
+  default is the **Yamaha PSR-F52** (61 keys, C2–C7). The key counts are from the makers' specs as I remember
+  them; check yours or use a custom range.
 - **Keys** – 25–88 keys or a custom range, or **Learn from keyboard** (press the lowest, then the highest key).
   Notes outside your range move by octaves and get a dashed outline.
 - **Engine:** **Transkun** (default) transcribes the audio as it is, best for piano recordings. Turn on
@@ -64,6 +65,10 @@ The **⚙ Settings** button (top right of every page) holds:
 
 On the practice page:
 
+- **Voice ◀ ▶** – the sound of the keys, like the voice dial on a keyboard: Grand Piano (recorded), Electric
+  Piano, Organ, Strings, Brass, Synth Lead, Synth Pad, Harpsichord, Bells and Synth Bass (synthesized in the
+  browser). Changing it plays a short chord. It is used for the song's notes and for the keys you press.
+  The voices are my own simple synth settings, not samples of any real keyboard.
 - **Level:** Easy (one note per hand, slower), Medium (up to two per hand) or Hard (every note).
 - **I play / Wait for me:** practice one or both hands; playback stops until you hit the keys.
 - **Input:** USB MIDI keyboard (**Connect MIDI**), mouse, or computer keys

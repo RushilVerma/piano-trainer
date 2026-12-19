@@ -1,8 +1,9 @@
 // Main app: loading songs, the playback clock, wait mode, scoring and UI wiring.
-import { PRESETS, normalizeRange, parseNoteName, noteName, searchKeyboards } from "./keyboard.js";
+import { PRESETS, normalizeRange, parseNoteName, noteName, searchKeyboards, DEFAULT_KEYBOARD } from "./keyboard.js";
 import { parseMidi, fitSong, bestOctaveShift, demoSong } from "./song.js";
 import { Renderer, lowerBound } from "./renderer.js";
-import { PianoAudio } from "./audio.js";
+import { KeyboardAudio } from "./audio.js";
+import { VOICES, DEFAULT_VOICE, voiceById, stepVoice } from "./voices.js";
 import { LiveInput } from "./input.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,17 +12,19 @@ const HIT_WINDOW = 0.3; // seconds either side of a note that still counts as on
 
 const SELF_SEPARATING = ["auto", "cover_full"];
 const settings = Object.assign(
-  { preset: "88", low: 36, high: 96, transpose: 0, handMode: "split", split: 60, speed: 1,
+  { preset: "61", low: 36, high: 96, transpose: 0, handMode: "split", split: 60, speed: 1,
     zoom: 3, practice: "", wait: false, mute: true, engine: "transkun", separate: false, level: "hard",
-    instrument: "piano", keyboard: "" },
+    instrument: "piano", keyboard: DEFAULT_KEYBOARD, voice: DEFAULT_VOICE },
   JSON.parse(localStorage.getItem(STORE) || "{}"),
 );
 // Transkun became the default engine: switch saved settings once (the engine can still be changed afterwards).
 if (!settings.transkunDefault) Object.assign(settings, { engine: "transkun", separate: false, transkunDefault: true });
+// The Yamaha PSR-F52 became the default keyboard: switch saved settings once (it can be changed afterwards).
+if (!settings.psrF52Default) Object.assign(settings, { preset: "61", keyboard: DEFAULT_KEYBOARD, psrF52Default: true });
 const save = () => localStorage.setItem(STORE, JSON.stringify(settings));
 
 const renderer = new Renderer($("view"));
-const audio = new PianoAudio();
+const audio = new KeyboardAudio(settings.voice);
 
 let song = null;                 // parsed MIDI (unfitted)
 let fitted = { notes: [], duration: 0, maxLen: 0 };
@@ -117,9 +120,9 @@ function judgeMisses() {
 async function setPlaying(on) {
   if (on) {
     await audio.unlock();
-    if (!audio.sampler.loaded) {
+    if (!audio.loaded) {
       const before = $("status").textContent;
-      setStatus("Loading piano sounds…");
+      setStatus("Loading sounds…");
       await audio.ready;
       setStatus(before);
     }
@@ -134,7 +137,7 @@ async function setPlaying(on) {
 // ------------------------------------------------------------------ live input
 
 function onNoteOn(m, velocity, src) {
-  if (src !== "midi") audio.attack(m, velocity); // a real piano makes its own sound
+  if (src !== "midi") audio.attack(m, velocity); // a real keyboard makes its own sound
   if (learn) return learnStep(m);
   if (!song || !practice.size) return;
 
@@ -486,6 +489,7 @@ function syncControls() {
   $("mute").checked = settings.mute;
   $("engine").value = settings.engine;
   $("instrument").value = settings.instrument;
+  $("voice").value = voiceById(settings.voice).id;
   if (document.activeElement !== $("kbSearch")) $("kbSearch").value = settings.keyboard;
   renderInstrumentChip();
   $("separate").checked = settings.separate && !SELF_SEPARATING.includes(settings.engine);
@@ -493,6 +497,7 @@ function syncControls() {
 }
 
 for (const [key, p] of PRESETS) $("preset").add(new Option(p.label, key));
+for (const v of VOICES) $("voice").add(new Option(v.label, v.id));
 
 const on = (id, ev, fn) => $(id).addEventListener(ev, fn);
 const change = (id, fn) => on(id, "change", () => { fn($(id)); syncControls(); save(); });
@@ -528,6 +533,15 @@ change("practice", (el) => { settings.practice = el.value; Object.assign(score, 
 change("wait", (el) => { settings.wait = el.checked; seekTo(clock.time); });
 change("mute", (el) => { settings.mute = el.checked; });
 change("engine", (el) => { settings.engine = el.value; });
+async function chooseVoice(id) {
+  settings.voice = audio.setVoice(id);
+  syncControls(); save();
+  await audio.unlock();
+  audio.preview(); // hear it straight away, like turning the voice dial
+}
+on("voice", "change", () => chooseVoice($("voice").value));
+on("voicePrev", "click", () => chooseVoice(stepVoice(settings.voice, -1)));
+on("voiceNext", "click", () => chooseVoice(stepVoice(settings.voice, 1)));
 change("separate", (el) => { settings.separate = el.checked; });
 
 on("file", "change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openFile(f); });
@@ -634,4 +648,4 @@ if (input.supported && navigator.permissions) {
   navigator.permissions.query({ name: "midi" }).then((p) => { if (p.state === "granted") connectMidi(); }).catch(() => {});
 }
 requestAnimationFrame(frame);
-window.__piano = { clock, settings, get fitted() { return fitted; }, score }; // for debugging in devtools
+window.__piano = { clock, settings, get fitted() { return fitted; }, score, audio }; // for debugging in devtools
