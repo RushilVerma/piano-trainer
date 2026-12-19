@@ -1,5 +1,5 @@
 // Main app: loading songs, the playback clock, wait mode, scoring and UI wiring.
-import { PRESETS, normalizeRange, parseNoteName, noteName } from "./keyboard.js";
+import { PRESETS, normalizeRange, parseNoteName, noteName, searchKeyboards } from "./keyboard.js";
 import { parseMidi, fitSong, bestOctaveShift, demoSong } from "./song.js";
 import { Renderer, lowerBound } from "./renderer.js";
 import { PianoAudio } from "./audio.js";
@@ -12,7 +12,8 @@ const HIT_WINDOW = 0.3; // seconds either side of a note that still counts as on
 const SELF_SEPARATING = ["auto", "cover_full"];
 const settings = Object.assign(
   { preset: "88", low: 36, high: 96, transpose: 0, handMode: "split", split: 60, speed: 1,
-    zoom: 3, practice: "", wait: false, mute: true, engine: "auto", separate: false, level: "hard" },
+    zoom: 3, practice: "", wait: false, mute: true, engine: "auto", separate: false, level: "hard",
+    instrument: "piano", keyboard: "" },
   JSON.parse(localStorage.getItem(STORE) || "{}"),
 );
 // Saved settings from before "auto" existed: switch them once.
@@ -168,25 +169,25 @@ const input = new LiveInput({
 
 async function connectMidi() {
   try { await input.connect(); }
-  catch (e) { setStatus(e.message, true); }
+  catch (e) { setStatus(e.message, true); setLearnMsg(e.message); }
 }
 
 async function startLearn() {
   if (!midiConnected) await connectMidi();
   learn = { step: 0 };
-  setStatus("Press the LOWEST key on your keyboard… (or type it into the custom range boxes)");
+  setLearnMsg("Press the LOWEST key on your keyboard… (or type it into the custom range boxes)");
 }
 
 function learnStep(m) {
   if (learn.step === 0) {
     learn = { step: 1, low: m };
-    setStatus(`Lowest key: ${noteName(m)}. Now press the HIGHEST key…`);
+    setLearnMsg(`Lowest key: ${noteName(m)}. Now press the HIGHEST key…`);
   } else {
     const r = normalizeRange(learn.low, m);
     learn = null;
-    Object.assign(settings, { preset: "custom", low: r.low, high: r.high });
+    Object.assign(settings, { preset: "custom", low: r.low, high: r.high, keyboard: "" });
     syncControls(); save(); refit();
-    setStatus(`Keyboard set to ${noteName(r.low)}–${noteName(r.high)} (${r.high - r.low + 1} keys).`);
+    setLearnMsg(`Keyboard set to ${noteName(r.low)}–${noteName(r.high)} (${r.high - r.low + 1} keys).`);
   }
 }
 
@@ -197,8 +198,9 @@ function setStatus(msg, err = false) {
   $("status").classList.toggle("err", err);
 }
 
-function loadSong(parsed, label) {
+function loadSong(parsed, label, show = true) {
   setPlaying(false);
+  if (show) showPage("play");
   song = parsed;
   clock.time = 0;
   Object.assign(score, { hit: 0, miss: 0, wrong: 0 });
@@ -208,60 +210,213 @@ function loadSong(parsed, label) {
     + (first > 5 ? ` · silent until the first note at ${fmt(first)}` : ""));
 }
 
+// ------------------------------------------------------------------ pages
+
+const pages = { search: $("pageSearch"), loading: $("pageLoading"), play: $("pagePlay") };
+let page = "search";
+
+function showPage(name) {
+  page = name;
+  for (const [key, el] of Object.entries(pages)) el.hidden = key !== name;
+  if (name !== "play") setPlaying(false);
+  else renderer.resize(); // the canvas was hidden: size it now, before the next frame draws
+  if (name === "search") $("q").focus();
+}
+
+function setLearnMsg(msg) { $("learnMsg").textContent = msg; }
+
+// ------------------------------------------------------------------ search (page 1)
+
+const instrument = () => settings.instrument.trim();
+
+function renderInstrumentChip() {
+  $("instChip").textContent = instrument() || "no instrument";
+  $("instChip").hidden = !instrument();
+  $("instEcho").textContent = instrument() || "…";
+}
+
+function searchMsg(msg, err = false) {
+  $("searchMsg").textContent = msg;
+  $("searchMsg").classList.toggle("err", err);
+}
+
+async function apiError(res) {
+  let detail = res.statusText;
+  try { detail = (await res.json()).detail || detail; } catch {}
+  return new Error(detail);
+}
+
+const serverDown = (e) => e instanceof TypeError
+  ? "Can't reach the server. Start it with: .venv\\Scripts\\python -m uvicorn backend.app:app --port 8000"
+  : e.message;
+
+function durationText(sec) {
+  return sec ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}` : "";
+}
+
+async function runSearch(text) {
+  text = text.trim();
+  if (!text) return;
+  $("results").replaceChildren();
+  searchMsg("Searching…");
+  $("searchBtn").disabled = true;
+  try {
+    const res = await fetch(`/api/search?${new URLSearchParams({ q: text, instrument: instrument() })}`);
+    if (!res.ok) throw await apiError(res);
+    const { query, results } = await res.json();
+    searchMsg(results.length ? `Results for “${query}”` : `Nothing found for “${query}”.`);
+    for (const item of results) {
+      const li = document.createElement("li");
+      li.className = "result";
+      li.tabIndex = 0;
+      const img = Object.assign(document.createElement("img"), { src: item.thumbnail, alt: "", loading: "lazy" });
+      const box = document.createElement("div");
+      const t = Object.assign(document.createElement("div"), { className: "t", textContent: item.title });
+      const m = Object.assign(document.createElement("div"), { className: "m",
+        textContent: [item.channel, durationText(item.duration)].filter(Boolean).join(" · ") });
+      box.append(t, m);
+      const go = Object.assign(document.createElement("span"), { className: "go", textContent: "Play this →" });
+      li.append(img, box, go);
+      const pick = () => startYoutube(item);
+      li.addEventListener("click", pick);
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") pick(); });
+      $("results").append(li);
+    }
+  } catch (e) {
+    searchMsg(serverDown(e), true);
+  } finally {
+    $("searchBtn").disabled = false;
+  }
+}
+
+// ------------------------------------------------------------------ loading page (1.5)
+
+let run = null; // the song being prepared: { cancelled, jobId }
+
+const engineLabel = () => settings.engine === "auto" ? "Listening to the song and writing the piano notes"
+  : settings.engine === "cover_full" ? "Listening to the song and writing a piano cover"
+  : settings.separate ? "Isolating the piano and writing the notes" : "Writing the piano notes";
+
+function showLoading(title, thumb, { download }) {
+  $("loadTitle").textContent = title;
+  $("loadThumb").hidden = !thumb;
+  if (thumb) $("loadThumb").src = thumb;
+  $("txLbl").textContent = engineLabel();
+  $("stepDl").hidden = !download;
+  $("loadErr").hidden = true;
+  $("loadBack").hidden = true;
+  $("loadCancel").hidden = false;
+  setSteps({ stage: "queued", download: 0, elapsed: 0 });
+  showPage("loading");
+}
+
+function setSteps({ stage, download, elapsed }) {
+  const dl = stage === "queued" || stage === "downloading";
+  const tx = stage === "transcribing";
+  $("stepDl").className = "step " + (dl ? "active" : "done");
+  $("stepTx").className = "step " + (tx ? "active" : stage === "done" ? "done" : "");
+  $("dlBar").style.width = `${Math.round((dl ? download : 1) * 100)}%`;
+  $("dlPct").textContent = dl && stage === "downloading" ? `${Math.round(download * 100)}%` : dl ? "" : "done";
+  $("txTime").textContent = tx ? `${Math.round(elapsed)}s` : "";
+  $("loadNote").textContent = tx && elapsed > 20 ? "The first run also downloads the models, which can take a few minutes." : "";
+}
+
+function loadingFailed(message) {
+  $("loadErr").textContent = message;
+  $("loadErr").hidden = false;
+  $("loadBack").hidden = false;
+  $("loadCancel").hidden = true;
+  $("stepDl").className = "step"; $("stepTx").className = "step";
+}
+
+function finishSong(blob, used, name, { engine, separate }) {
+  return blob.arrayBuffer().then((buf) => {
+    const how = used === "cover_full" ? "piano cover, singing detected"
+      : engine === "auto" ? "isolated piano with Transkun, no singing detected" : used;
+    loadSong(parseMidi(buf), `${name} (${how})`);
+    if (used !== "cover_full" && (separate || engine === "auto") && fitted.total < fitted.duration) { // under 1 note/s
+      const fix = engine === "auto" ? "Set Engine to Transkun in Settings, leave “Isolate piano” unticked" : "Untick it";
+      setStatus(`“Isolate piano” found only ${fitted.total} notes, so there will be long silences. `
+        + `${fix} and open the song again.`, true);
+    }
+    const a = $("download");
+    if (a.href) URL.revokeObjectURL(a.href);
+    a.href = URL.createObjectURL(blob);
+    a.download = name.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.[^.]+$/, "") + ".mid";
+    a.hidden = false;
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function startYoutube(item) {
+  const mine = run = { cancelled: false, jobId: null };
+  const opts = { engine: settings.engine, separate: settings.separate && !SELF_SEPARATING.includes(settings.engine) };
+  showLoading(item.title, item.thumbnail, { download: true });
+  try {
+    let res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_id: item.id, ...opts }) });
+    if (!res.ok) throw await apiError(res);
+    mine.jobId = (await res.json()).id;
+    while (!mine.cancelled) {
+      await sleep(500);
+      res = await fetch(`/api/jobs/${mine.jobId}`);
+      if (!res.ok) throw await apiError(res);
+      const job = await res.json();
+      if (mine.cancelled) return;
+      if (job.title) $("loadTitle").textContent = job.title;
+      setSteps(job);
+      if (job.stage === "error") throw new Error(job.error);
+      if (job.stage === "cancelled") return;
+      if (job.stage === "done") {
+        res = await fetch(`/api/jobs/${mine.jobId}/midi`);
+        if (!res.ok) throw await apiError(res);
+        await finishSong(await res.blob(), res.headers.get("X-Engine"), job.title || item.title, opts);
+        return;
+      }
+    }
+  } catch (e) {
+    if (!mine.cancelled) loadingFailed(serverDown(e));
+  }
+}
+
 async function openFile(file) {
   const isMidi = /\.midi?$/i.test(file.name);
   $("download").hidden = true;
   if (isMidi) {
     try { loadSong(parseMidi(await file.arrayBuffer()), file.name); }
-    catch (e) { setStatus(`Could not read MIDI: ${e.message}`, true); }
+    catch (e) { searchMsg(`Could not read MIDI: ${e.message}`, true); }
     return;
   }
 
+  const mine = run = { cancelled: false, jobId: null };
+  const opts = { engine: settings.engine, separate: settings.separate && !SELF_SEPARATING.includes(settings.engine) };
   const form = new FormData();
   form.append("file", file);
-  form.append("engine", settings.engine);
-  form.append("separate", settings.separate && !SELF_SEPARATING.includes(settings.engine) ? "true" : "false");
+  form.append("engine", opts.engine);
+  form.append("separate", opts.separate ? "true" : "false");
+  showLoading(file.name, null, { download: false });
   const started = performance.now();
-  const tick = setInterval(() => {
-    const s = Math.round((performance.now() - started) / 1000);
-    $("busyText").textContent = `${SELF_SEPARATING.includes(settings.engine) ? "Listening to and converting" : settings.separate ? "Isolating piano + transcribing" : "Transcribing"} “${file.name}”… ${s}s`
-      + (s > 20 ? "\n(first run also downloads the models)" : "");
-  }, 250);
-  $("busy").hidden = false;
+  const tick = setInterval(() => setSteps({ stage: "transcribing", download: 1, elapsed: (performance.now() - started) / 1000 }), 500);
   try {
     const res = await fetch("/api/transcribe", { method: "POST", body: form });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try { detail = (await res.json()).detail || detail; } catch {}
-      throw new Error(detail);
-    }
+    if (!res.ok) throw await apiError(res);
     const blob = await res.blob();
-    const used = res.headers.get("X-Engine");
-    const how = used === "cover_full" ? "piano cover, singing detected"
-      : settings.engine === "auto" ? "isolated piano with Transkun, no singing detected" : used;
-    loadSong(parseMidi(await blob.arrayBuffer()), `${file.name} (${how})`);
-    if (used !== "cover_full" && (form.get("separate") === "true" || settings.engine === "auto") && fitted.total < fitted.duration) { // under 1 note/s
-      // In Auto the checkbox is disabled, so the way out is to pick an engine by hand.
-      const fix = form.get("engine") === "auto"
-        ? "Set Engine to Transkun, leave “Isolate piano” unticked"
-        : "Untick it";
-      setStatus(`“Isolate piano” found only ${fitted.total} notes, so there will be long silences. `
-        + `${fix} and open the file again.`, true);
-    }
-    const a = $("download");
-    if (a.href) URL.revokeObjectURL(a.href);
-    a.href = URL.createObjectURL(blob);
-    a.download = file.name.replace(/\.[^.]+$/, "") + ".mid";
-    a.hidden = false;
+    if (!mine.cancelled) await finishSong(blob, res.headers.get("X-Engine"), file.name, opts);
   } catch (e) {
-    const offline = e instanceof TypeError;
-    setStatus(offline
-      ? "Can't reach the transcription server. Start it with: .venv\\Scripts\\python -m uvicorn backend.app:app --port 8000"
-      : `Transcription failed: ${e.message}`, true);
+    if (!mine.cancelled) loadingFailed(`Transcription failed: ${serverDown(e)}`);
   } finally {
     clearInterval(tick);
-    $("busy").hidden = true;
   }
+}
+
+function cancelRun() {
+  if (run) {
+    run.cancelled = true;
+    if (run.jobId) fetch(`/api/jobs/${run.jobId}`, { method: "DELETE" }).catch(() => {});
+  }
+  run = null;
+  showPage("search");
 }
 
 // ------------------------------------------------------------------ render loop
@@ -273,6 +428,8 @@ let lastUi = 0;
 function frame(ts) {
   const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
   lastTs = ts;
+  requestAnimationFrame(frame); // first, so one failed frame does not stop the loop
+  if (page !== "play") return; // canvas is hidden (zero size): nothing to draw
   if (clock.playing && song) advance(dt);
 
   const t = clock.time;
@@ -302,7 +459,6 @@ function frame(ts) {
         (total ? `  ${Math.round((100 * score.hit) / total)}%` : "")
       : "";
   }
-  requestAnimationFrame(frame);
 }
 
 // ------------------------------------------------------------------ controls
@@ -323,6 +479,9 @@ function syncControls() {
   $("wait").checked = settings.wait;
   $("mute").checked = settings.mute;
   $("engine").value = settings.engine;
+  $("instrument").value = settings.instrument;
+  if (document.activeElement !== $("kbSearch")) $("kbSearch").value = settings.keyboard;
+  renderInstrumentChip();
   $("separate").checked = settings.separate && !SELF_SEPARATING.includes(settings.engine);
   $("separate").disabled = SELF_SEPARATING.includes(settings.engine);
 }
@@ -333,7 +492,7 @@ const on = (id, ev, fn) => $(id).addEventListener(ev, fn);
 const change = (id, fn) => on(id, "change", () => { fn($(id)); syncControls(); save(); });
 
 change("level", (el) => { settings.level = el.value; Object.assign(score, { hit: 0, miss: 0, wrong: 0 }); refit(); });
-change("preset", (el) => { settings.preset = el.value; refit(); });
+change("preset", (el) => { settings.preset = el.value; settings.keyboard = ""; refit(); });
 for (const id of ["low", "high"]) {
   change(id, (el) => {
     const m = parseNoteName(el.value);
@@ -341,7 +500,7 @@ for (const id of ["low", "high"]) {
     if (m === null) return;
     settings[id] = m;
     const r = normalizeRange(settings.low, settings.high);
-    Object.assign(settings, r);
+    Object.assign(settings, r, { keyboard: "" });
     refit();
   });
 }
@@ -367,6 +526,65 @@ change("separate", (el) => { settings.separate = el.checked; });
 
 on("file", "change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openFile(f); });
 on("demo", "click", () => { $("download").hidden = true; loadSong(demoSong(), "Demo song"); });
+on("searchForm", "submit", (e) => { e.preventDefault(); runSearch($("q").value); });
+on("backSearch", "click", () => showPage("search"));
+on("loadCancel", "click", cancelRun);
+on("loadBack", "click", cancelRun);
+
+// ---- settings dialog
+document.querySelectorAll(".gear").forEach((b) => b.addEventListener("click", () => $("settings").showModal()));
+on("settingsClose", "click", () => $("settings").close());
+$("settings").addEventListener("close", () => { learn = null; setLearnMsg(""); });
+$("settings").addEventListener("click", (e) => { if (e.target === $("settings")) $("settings").close(); }); // backdrop
+on("instrument", "input", () => { settings.instrument = $("instrument").value; save(); renderInstrumentChip(); });
+
+// ---- keyboard model search (combobox)
+let kbHits = [];
+let kbSel = 0;
+function renderKbList() {
+  const list = $("kbList");
+  list.replaceChildren();
+  if (!kbHits.length) {
+    list.append(Object.assign(document.createElement("li"), { className: "none", textContent: "No match: pick a key count below" }));
+  }
+  kbHits.forEach((m, i) => {
+    const li = document.createElement("li");
+    li.className = i === kbSel ? "sel" : "";
+    li.setAttribute("role", "option");
+    li.append(m.name, Object.assign(document.createElement("span"), { textContent: `${m.keys} keys` }));
+    li.addEventListener("mousedown", (e) => { e.preventDefault(); pickKeyboard(m); });
+    list.append(li);
+  });
+  list.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+}
+function openKbList() {
+  kbHits = searchKeyboards($("kbSearch").value === settings.keyboard ? "" : $("kbSearch").value);
+  kbSel = 0;
+  renderKbList();
+  $("kbList").hidden = false;
+  $("kbSearch").setAttribute("aria-expanded", "true");
+}
+function closeKbList() {
+  $("kbList").hidden = true;
+  $("kbSearch").setAttribute("aria-expanded", "false");
+  $("kbSearch").value = settings.keyboard;
+}
+function pickKeyboard(m) {
+  settings.preset = String(m.keys);
+  settings.keyboard = m.name;
+  $("kbSearch").value = m.name;
+  closeKbList();
+  syncControls(); save(); refit();
+}
+on("kbSearch", "focus", openKbList);
+on("kbSearch", "input", () => { kbHits = searchKeyboards($("kbSearch").value); kbSel = 0; renderKbList(); $("kbList").hidden = false; });
+on("kbSearch", "blur", closeKbList);
+on("kbSearch", "keydown", (e) => {
+  if (e.key === "ArrowDown") { kbSel = Math.min(kbSel + 1, kbHits.length - 1); renderKbList(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { kbSel = Math.max(kbSel - 1, 0); renderKbList(); e.preventDefault(); }
+  else if (e.key === "Enter") { if (kbHits[kbSel]) pickKeyboard(kbHits[kbSel]); e.preventDefault(); }
+  else if (e.key === "Escape" && !$("kbList").hidden) { closeKbList(); e.stopPropagation(); e.preventDefault(); }
+});
 on("play", "click", () => setPlaying(!clock.playing));
 on("restart", "click", () => seekTo(0));
 on("seek", "input", () => seekTo(Number($("seek").value)));
@@ -392,18 +610,19 @@ window.addEventListener("pointerup", () => { if (mouseNote !== null) { input._up
 
 window.addEventListener("keydown", (e) => {
   if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== "range") return;
+  if (page !== "play" || $("settings").open) return;
   if (e.code === "Space") { e.preventDefault(); setPlaying(!clock.playing); }
   else if (e.key === "Home") seekTo(0);
   else if (e.key === "ArrowLeft") seekTo(clock.time - 5);
   else if (e.key === "ArrowRight") seekTo(clock.time + 5);
-  else if (e.key === "Escape" && learn) { learn = null; setStatus("Range learning cancelled."); }
 });
 
 // ------------------------------------------------------------------ start
 
 syncControls();
 refit();
-loadSong(demoSong(), "Demo song — open an audio or MIDI file to practice your own");
+loadSong(demoSong(), "Demo song", false); // ready behind the scenes: the app opens on the search page
+showPage("search");
 if (input.supported && navigator.permissions) {
   // reconnect silently if the user already allowed MIDI before
   navigator.permissions.query({ name: "midi" }).then((p) => { if (p.state === "granted") connectMidi(); }).catch(() => {});

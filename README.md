@@ -39,21 +39,51 @@ python -m venv .venv
 
 ## Use
 
-- **Open song…** (or drag and drop): mp3, wav, flac, ogg, or a `.mid` file. m4a/aac need ffmpeg on PATH.
+The app has three pages:
+
+1. **Search** – type a song name and press Enter. The search sent to YouTube is *your words + the
+   instrument* (default `piano`), e.g. “Blinding Lights piano”. You can also paste a YouTube link, open an
+   audio or `.mid` file (or drag and drop one), or try the demo song. Pick a result to continue.
+2. **Loading** – the audio is downloaded (with yt-dlp), then turned into piano notes. Videos over 15 minutes
+   are refused. Cancel goes back to the search.
+3. **Practice** – the falling-notes view.
+
+The **⚙ Settings** button (top right of every page) holds:
+
+- **Instrument** – the word added to every search (piano, piano cover, keyboard…).
+- **Keyboard model** – search a keyboard (Yamaha P-125, Casio CT-S300, “61”…) to set your key range. The key
+  counts are from the makers' specs as I remember them; check yours or use a custom range.
+- **Keys** – 25–88 keys or a custom range, or **Learn from keyboard** (press the lowest, then the highest key).
+  Notes outside your range move by octaves and get a dashed outline.
 - **Engine:** **Auto** (default) listens for singing and picks one of the two below (piano pieces get
   Transkun on the isolated piano). **Piano cover** is for songs with vocals: the sung tune in the right hand, the
   bass and a thinned backing pattern in the left. **Transkun** or **ByteDance** (also detects the
   sustain pedal) for recordings of a real piano.
 - **Isolate piano:** turn on for songs with vocals or drums (Demucs).
+
+On the practice page:
+
 - **Level:** Easy (one note per hand, slower), Medium (up to two per hand) or Hard (every note).
-- **My piano:** choose 25–88 keys, type a custom range, or **Learn from keyboard**.
-  Notes outside your range move by octaves and get a dashed outline.
 - **I play / Wait for me:** practice one or both hands; playback stops until you hit the keys.
 - **Input:** USB MIDI keyboard (**Connect MIDI**), mouse, or computer keys
   (`A S D F…` white, `W E T Y U` black, `Z`/`X` octave). `Space` play/pause, arrows seek.
 
-Models download on first use. Transcriptions are cached in `backend/cache/`.
+m4a/aac files you open yourself need ffmpeg on PATH. YouTube downloads do not: `imageio-ffmpeg` bundles one.
+If YouTube search or download starts failing, update yt-dlp: `.venv\Scripts\pip install -U yt-dlp`.
+Downloading from YouTube may go against its Terms of Service; use it for personal practice.
+
+Models download on first use. Transcriptions and downloaded audio are cached in `backend/cache/`
+(a 4-minute song is about 25 MB of audio; delete `backend/cache/yt/` to free the space).
 The page loads Tone.js, @tonejs/midi and the piano samples from the internet.
+
+## Tests
+
+```powershell
+.venv\Scripts\python -m pytest backend/tests -q
+node --test frontend/tests
+```
+
+Both run without network, GPU or models.
 
 ## Command line
 

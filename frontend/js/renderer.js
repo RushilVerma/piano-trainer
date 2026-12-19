@@ -9,7 +9,8 @@ const WRONG = "#ff6b5b";
 const FREE = "#f2c14e";
 
 function roundRect(ctx, x, y, w, h, r) {
-  r = Math.min(r, w / 2, h / 2);
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (!(w > 0 && h > 0)) { ctx.beginPath(); return; } // empty path: fill() draws nothing
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);

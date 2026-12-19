@@ -61,3 +61,35 @@ export function layoutKeys(low, high, width) {
   }
   return { keys, whiteW: ww, low, high };
 }
+
+// Keyboard models for the Settings search. `keys` picks one of the PRESETS above.
+// Key counts come from the makers' specs as I remember them: check yours, and use a
+// custom range if it differs.
+const MODELS = {
+  "Generic": [["88-key piano", 88], ["76-key keyboard", 76], ["73-key keyboard", 73], ["61-key keyboard", 61],
+    ["49-key keyboard", 49], ["37-key keyboard", 37], ["32-key keyboard", 32], ["25-key keyboard", 25]],
+  "Yamaha": [["P-45", 88], ["P-125", 88], ["P-225", 88], ["PSR-E373", 61], ["PSR-E473", 61], ["PSR-EW310", 76],
+    ["PSR-EW410", 76]],
+  "Casio": [["CDP-S160", 88], ["PX-S1100", 88], ["CT-S300", 61], ["CT-S1", 61], ["CT-X700", 61], ["LK-S250", 61]],
+  "Roland": [["FP-10", 88], ["FP-30X", 88], ["RD-88", 88], ["FA-07", 76], ["GO:KEYS", 61], ["A-49", 49]],
+  "Korg": [["B2", 88], ["Kross 2-61", 61], ["microKEY2-61", 61], ["microKEY2-37", 37]],
+  "Kawai": [["ES120", 88]],
+  "Nord": [["Electro 6D 73", 73], ["Stage 3 73", 73]],
+  "Alesis": [["Recital", 88], ["Q61", 61], ["Q49", 49], ["V49", 49], ["V25", 25]],
+  "Akai": [["MPK249", 49], ["MPK Mini", 25]],
+  "M-Audio": [["Oxygen 61", 61], ["Oxygen 49", 49], ["Keystation Mini 32", 32]],
+  "Novation": [["Launchkey 61", 61], ["Launchkey 49", 49], ["Launchkey Mini 25", 25]],
+  "Arturia": [["KeyLab 61", 61], ["KeyLab 49", 49], ["MiniLab 3", 25]],
+  "Native Instruments": [["Komplete Kontrol S88", 88], ["Komplete Kontrol S61", 61], ["Komplete Kontrol S49", 49]],
+};
+
+export const KEYBOARD_MODELS = Object.entries(MODELS).flatMap(([brand, list]) =>
+  list.map(([name, keys]) => ({ name: brand === "Generic" ? name : `${brand} ${name}`, keys })));
+
+/** Models whose name contains every word typed (any case, ignoring punctuation); `keys` too, so "61" works. */
+export function searchKeyboards(text, limit = 50) {
+  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "");
+  const words = norm(text).split(/\s+/).filter(Boolean);
+  const hay = (m) => `${norm(m.name)} ${m.keys} key`;
+  return KEYBOARD_MODELS.filter((m) => words.every((w) => hay(m).includes(w))).slice(0, limit);
+}
