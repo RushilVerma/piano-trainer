@@ -3,6 +3,7 @@ import { PRESETS, normalizeRange, parseNoteName, noteName, searchKeyboards, DEFA
 import { parseMidi, fitSong, bestOctaveShift, demoSong } from "./song.js";
 import { Renderer, lowerBound } from "./renderer.js";
 import { KeyboardAudio } from "./audio.js";
+import { createApi, AuthError, getToken, setToken } from "./api.js";
 import { VOICES, DEFAULT_VOICE, voiceById, stepVoice } from "./voices.js";
 import { LiveInput } from "./input.js";
 
@@ -228,6 +229,22 @@ function showPage(name) {
 
 function setLearnMsg(msg) { $("learnMsg").textContent = msg; }
 
+// ------------------------------------------------------------------ server access
+
+const WAKING = "Waking up the server: the first request after a quiet spell takes a minute or two…";
+const api = createApi({
+  fetch: (...a) => fetch(...a),
+  getToken,
+  onWaiting() { if (page === "loading") $("loadNote").textContent = WAKING; else searchMsg(WAKING); },
+});
+
+/** The server wants an access token: open Settings on the token box. */
+function askForToken(message) {
+  $("tokenMsg").textContent = message;
+  if (!$("settings").open) $("settings").showModal();
+  $("token").focus();
+}
+
 // ------------------------------------------------------------------ search (page 1)
 
 const instrument = () => settings.instrument.trim();
@@ -249,8 +266,9 @@ async function apiError(res) {
   return new Error(detail);
 }
 
+const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
 const serverDown = (e) => e instanceof TypeError
-  ? "Can't reach the server. Start it with: .venv\\Scripts\\python -m uvicorn backend.app:app --port 8000"
+  ? "Can't reach the server." + (isLocal ? " Start it with: .venv\\Scripts\\python -m uvicorn backend.app:app --port 8000" : " Check your connection and try again.")
   : e.message;
 
 function durationText(sec) {
@@ -264,7 +282,7 @@ async function runSearch(text) {
   searchMsg("Searching…");
   $("searchBtn").disabled = true;
   try {
-    const res = await fetch(`/api/search?${new URLSearchParams({ q: text, instrument: instrument() })}`);
+    const res = await api(`/api/search?${new URLSearchParams({ q: text, instrument: instrument() })}`);
     if (!res.ok) throw await apiError(res);
     const { query, results } = await res.json();
     searchMsg(results.length ? `Results for “${query}”` : `Nothing found for “${query}”.`);
@@ -286,7 +304,8 @@ async function runSearch(text) {
       $("results").append(li);
     }
   } catch (e) {
-    searchMsg(serverDown(e), true);
+    if (e instanceof AuthError) { searchMsg(e.message, true); askForToken(e.message); }
+    else searchMsg(serverDown(e), true);
   } finally {
     $("searchBtn").disabled = false;
   }
@@ -358,18 +377,20 @@ function finishSong(blob, used, name, { engine, separate }) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function startYoutube(item) {
+/**
+ * Run a song job: `begin()` makes the POST that starts it; then poll until it is done and open the song.
+ * Used for YouTube songs and for uploaded audio files alike.
+ */
+async function runJob(begin, label, thumb, { download, opts, fallbackName }) {
   const mine = run = { cancelled: false, jobId: null };
-  const opts = { engine: settings.engine, separate: settings.separate && !SELF_SEPARATING.includes(settings.engine) };
-  showLoading(item.title, item.thumbnail, { download: true });
+  showLoading(label, thumb, { download });
   try {
-    let res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_id: item.id, ...opts }) });
+    let res = await begin();
     if (!res.ok) throw await apiError(res);
     mine.jobId = (await res.json()).id;
     while (!mine.cancelled) {
       await sleep(500);
-      res = await fetch(`/api/jobs/${mine.jobId}`);
+      res = await api(`/api/jobs/${mine.jobId}`);
       if (!res.ok) throw await apiError(res);
       const job = await res.json();
       if (mine.cancelled) return;
@@ -378,15 +399,25 @@ async function startYoutube(item) {
       if (job.stage === "error") { loadingFailed(job.error, job.failed_at); return; }
       if (job.stage === "cancelled") return;
       if (job.stage === "done") {
-        res = await fetch(`/api/jobs/${mine.jobId}/midi`);
+        res = await api(`/api/jobs/${mine.jobId}/midi`);
         if (!res.ok) throw await apiError(res);
-        await finishSong(await res.blob(), res.headers.get("X-Engine"), job.title || item.title, opts);
+        await finishSong(await res.blob(), res.headers.get("X-Engine"), job.title || fallbackName, opts);
         return;
       }
     }
   } catch (e) {
-    if (!mine.cancelled) loadingFailed(serverDown(e));
+    if (mine.cancelled) return;
+    loadingFailed(serverDown(e));
+    if (e instanceof AuthError) askForToken(e.message);
   }
+}
+
+const currentOpts = () => ({ engine: settings.engine, separate: settings.separate && !SELF_SEPARATING.includes(settings.engine) });
+
+function startYoutube(item) {
+  const opts = currentOpts();
+  return runJob(() => api("/api/jobs", { method: "POST", json: { video_id: item.id, ...opts } }),
+    item.title, item.thumbnail, { download: true, opts, fallbackName: item.title });
 }
 
 async function openFile(file) {
@@ -397,32 +428,19 @@ async function openFile(file) {
     catch (e) { searchMsg(`Could not read MIDI: ${e.message}`, true); }
     return;
   }
-
-  const mine = run = { cancelled: false, jobId: null };
-  const opts = { engine: settings.engine, separate: settings.separate && !SELF_SEPARATING.includes(settings.engine) };
+  const opts = currentOpts();
   const form = new FormData();
   form.append("file", file);
   form.append("engine", opts.engine);
   form.append("separate", opts.separate ? "true" : "false");
-  showLoading(file.name, null, { download: false });
-  const started = performance.now();
-  const tick = setInterval(() => setSteps({ stage: "transcribing", download: 1, elapsed: (performance.now() - started) / 1000 }), 500);
-  try {
-    const res = await fetch("/api/transcribe", { method: "POST", body: form });
-    if (!res.ok) throw await apiError(res);
-    const blob = await res.blob();
-    if (!mine.cancelled) await finishSong(blob, res.headers.get("X-Engine"), file.name, opts);
-  } catch (e) {
-    if (!mine.cancelled) loadingFailed(`Transcription failed: ${serverDown(e)}`);
-  } finally {
-    clearInterval(tick);
-  }
+  return runJob(() => api("/api/jobs/file", { method: "POST", body: form }),
+    file.name, null, { download: false, opts, fallbackName: file.name });
 }
 
 function cancelRun() {
   if (run) {
     run.cancelled = true;
-    if (run.jobId) fetch(`/api/jobs/${run.jobId}`, { method: "DELETE" }).catch(() => {});
+    if (run.jobId) api(`/api/jobs/${run.jobId}`, { method: "DELETE" }).catch(() => {});
   }
   run = null;
   showPage("search");
@@ -489,6 +507,7 @@ function syncControls() {
   $("mute").checked = settings.mute;
   $("engine").value = settings.engine;
   $("instrument").value = settings.instrument;
+  if (document.activeElement !== $("token")) $("token").value = getToken();
   $("voice").value = voiceById(settings.voice).id;
   if (document.activeElement !== $("kbSearch")) $("kbSearch").value = settings.keyboard;
   renderInstrumentChip();
@@ -556,6 +575,16 @@ document.querySelectorAll(".gear").forEach((b) => b.addEventListener("click", ()
 on("settingsClose", "click", () => $("settings").close());
 $("settings").addEventListener("close", () => { learn = null; setLearnMsg(""); });
 $("settings").addEventListener("click", (e) => { if (e.target === $("settings")) $("settings").close(); }); // backdrop
+on("token", "input", () => { setToken($("token").value.trim()); $("tokenMsg").textContent = ""; });
+on("tokenCheck", "click", async () => {
+  $("tokenMsg").textContent = "Checking…";
+  try {
+    const res = await api("/api/auth");
+    const info = res.ok ? await res.json() : null;
+    $("tokenMsg").textContent = !info ? `The server answered ${res.status}.`
+      : info.required ? "Token accepted." : "This server needs no token.";
+  } catch (e) { $("tokenMsg").textContent = e instanceof AuthError ? `Not accepted: ${e.message}` : serverDown(e); }
+});
 on("instrument", "input", () => { settings.instrument = $("instrument").value; save(); renderInstrumentChip(); });
 
 // ---- keyboard model search (combobox)

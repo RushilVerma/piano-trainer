@@ -102,3 +102,5 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .menu li.sel, .menu li:hover { background: #1f2a26; }
 .menu li span { color: #8e97a2; }
 .menu .none { color: #8e97a2; cursor: default; }
+
+.grow { flex: 1; } .grow input { flex: 1; min-width: 0; }
