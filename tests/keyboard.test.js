@@ -1,7 +1,7 @@
-// Run: node --test frontend/tests
+// Run: node --test tests
 import test from "node:test";
 import assert from "node:assert/strict";
-import { searchKeyboards, KEYBOARD_MODELS, PRESETS } from "../js/keyboard.js";
+import { searchKeyboards, KEYBOARD_MODELS, PRESETS } from "../frontend/js/keyboard.js";
 
 test("every model points at a real key preset", () => {
   for (const m of KEYBOARD_MODELS) assert.ok(PRESETS.has(String(m.keys)), `${m.name}: ${m.keys} keys`);

@@ -6,15 +6,37 @@
   <title>Piano Trainer</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
 </head>
-<body>
-  <!-- Page 1: search -->
+<body data-mode="detecting">
+  <input id="file" type="file" accept="audio/*,.mid,.midi" hidden>
+
+  <!-- Page 1: search (desktop app) or upload (website) -->
   <section id="pageSearch" class="page">
     <div class="topbar">
       <span class="brand">🎹 Piano Trainer</span>
-      <button class="btn icon gear" title="Settings" aria-label="Settings">⚙</button>
+      <div class="group">
+        <a class="btn web-only downloadApp" href="#" download>⬇ Desktop app</a>
+        <button class="btn icon gear" title="Settings" aria-label="Settings">⚙</button>
+      </div>
     </div>
-    <div class="center">
+
+    <div class="center web-only">
+      <h1>Turn a song into notes to play</h1>
+      <label for="file" id="drop" class="drop" tabindex="0">
+        <span class="big">Drop an audio file here</span>
+        <span>or click to choose one: mp3, wav, flac, ogg, m4a (or a .mid file)</span>
+      </label>
+      <p class="status">The notes are written on your own computer. Your file is not uploaded anywhere.</p>
+      <div class="getapp">
+        <a class="btn primary downloadApp" href="#" download>⬇ Download the desktop app</a>
+        <div class="hint">The desktop app adds <b>YouTube search</b>, <b>more accurate piano transcription</b> (Transkun) and
+          <b>piano isolation</b> for songs with vocals. It runs on your PC and is free.</div>
+      </div>
+      <div class="alt"><button id="demoWeb" class="btn">Try the demo song</button></div>
+    </div>
+
+    <div class="center desktop-only">
       <h1>What do you want to play?</h1>
       <form id="searchForm" class="searchrow">
         <input id="q" type="search" placeholder="Song name, or paste a YouTube link" autocomplete="off" autofocus>
@@ -25,9 +47,7 @@
       <ul id="results" class="results"></ul>
       <div class="alt">
         or
-        <label class="btn">Open an audio / MIDI file…
-          <input id="file" type="file" accept="audio/*,.mid,.midi" hidden>
-        </label>
+        <label for="file" class="btn">Open an audio / MIDI file…</label>
         <button id="demo" class="btn">Try the demo song</button>
       </div>
     </div>
@@ -140,6 +160,7 @@
   <dialog id="settings">
     <div class="dlg-head"><h2>Settings</h2><button id="settingsClose" class="btn icon" aria-label="Close">✕</button></div>
 
+    <div class="desktop-only">
     <h3>Search</h3>
     <label class="field">Instrument
       <input id="instrument" type="text" list="instrumentList" placeholder="piano" autocomplete="off"
@@ -147,6 +168,7 @@
       <datalist id="instrumentList"><option value="piano"><option value="piano cover"><option value="keyboard"><option value="piano tutorial"></datalist>
     </label>
     <div class="hint">Searches look for <b>your words + instrument</b>, like “Blinding Lights <span id="instEcho">piano</span>”.</div>
+    </div>
 
     <h3>My keyboard</h3>
     <div class="field combo">
@@ -167,16 +189,12 @@
     </div>
     <div id="learnMsg" class="hint"></div>
 
-    <h3>Access</h3>
-    <div class="row">
-      <label class="grow">Access token
-        <input id="token" type="password" autocomplete="off" placeholder="Only needed on the online version"
-               title="The secret that was set on the server (ACCESS_TOKEN). It stays in this browser.">
-      </label>
-      <button id="tokenCheck" class="btn" type="button">Check</button>
+    <div class="web-only">
+    <h3>Transcription</h3>
+    <div class="hint">Notes are written in your browser with Spotify's Basic Pitch. For more accurate piano transcription,
+      use the desktop app (<a class="downloadApp" href="#" download>download</a>).</div>
     </div>
-    <div id="tokenMsg" class="hint"></div>
-
+    <div class="desktop-only">
     <h3>Transcription</h3>
     <div class="row">
       <label title="Model that turns audio into notes">Engine
@@ -190,6 +208,7 @@
       <label title="Run Demucs first to pull the piano out of a full mix (vocals, drums…)">
         <input id="separate" type="checkbox"> Isolate piano
       </label>
+    </div>
     </div>
   </dialog>
 

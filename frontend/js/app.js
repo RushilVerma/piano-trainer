@@ -3,7 +3,8 @@ import { PRESETS, normalizeRange, parseNoteName, noteName, searchKeyboards, DEFA
 import { parseMidi, fitSong, bestOctaveShift, demoSong } from "./song.js";
 import { Renderer, lowerBound } from "./renderer.js";
 import { KeyboardAudio } from "./audio.js";
-import { createApi, AuthError, getToken, setToken } from "./api.js";
+import { api } from "./api.js";
+import { detectMode } from "./mode.js";
 import { VOICES, DEFAULT_VOICE, voiceById, stepVoice } from "./voices.js";
 import { LiveInput } from "./input.js";
 
@@ -229,21 +230,6 @@ function showPage(name) {
 
 function setLearnMsg(msg) { $("learnMsg").textContent = msg; }
 
-// ------------------------------------------------------------------ server access
-
-const WAKING = "Waking up the server: the first request after a quiet spell takes a minute or two…";
-const api = createApi({
-  fetch: (...a) => fetch(...a),
-  getToken,
-  onWaiting() { if (page === "loading") $("loadNote").textContent = WAKING; else searchMsg(WAKING); },
-});
-
-/** The server wants an access token: open Settings on the token box. */
-function askForToken(message) {
-  $("tokenMsg").textContent = message;
-  if (!$("settings").open) $("settings").showModal();
-  $("token").focus();
-}
 
 // ------------------------------------------------------------------ search (page 1)
 
@@ -266,9 +252,8 @@ async function apiError(res) {
   return new Error(detail);
 }
 
-const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
 const serverDown = (e) => e instanceof TypeError
-  ? "Can't reach the server." + (isLocal ? " Start it with: .venv\\Scripts\\python -m uvicorn backend.app:app --port 8000" : " Check your connection and try again.")
+  ? "Can't reach the Piano Trainer program. Is its window still open? Start it again with Start Piano Trainer.bat."
   : e.message;
 
 function durationText(sec) {
@@ -304,8 +289,7 @@ async function runSearch(text) {
       $("results").append(li);
     }
   } catch (e) {
-    if (e instanceof AuthError) { searchMsg(e.message, true); askForToken(e.message); }
-    else searchMsg(serverDown(e), true);
+    searchMsg(serverDown(e), true);
   } finally {
     $("searchBtn").disabled = false;
   }
@@ -324,6 +308,8 @@ function showLoading(title, thumb, { download }) {
   $("loadThumb").hidden = !thumb;
   if (thumb) $("loadThumb").src = thumb;
   $("txLbl").textContent = engineLabel();
+  $("txBar").className = "bar-fill indeterminate";
+  $("txBar").style.width = "";
   $("stepDl").hidden = !download;
   $("loadErr").hidden = true;
   $("loadBack").hidden = true;
@@ -367,12 +353,17 @@ function finishSong(blob, used, name, { engine, separate }) {
       setStatus(`“Isolate piano” found only ${fitted.total} notes, so there will be long silences. `
         + `${fix} and open the song again.`, true);
     }
-    const a = $("download");
-    if (a.href) URL.revokeObjectURL(a.href);
-    a.href = URL.createObjectURL(blob);
-    a.download = name.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.[^.]+$/, "") + ".mid";
-    a.hidden = false;
+    offerMidi(blob, name);
   });
+}
+
+/** Show the "Download MIDI" button for the song that was just opened. */
+function offerMidi(blob, name) {
+  const a = $("download");
+  if (a.href) URL.revokeObjectURL(a.href);
+  a.href = URL.createObjectURL(blob);
+  a.download = name.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.[^.]+$/, "") + ".mid";
+  a.hidden = false;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -408,7 +399,6 @@ async function runJob(begin, label, thumb, { download, opts, fallbackName }) {
   } catch (e) {
     if (mine.cancelled) return;
     loadingFailed(serverDown(e));
-    if (e instanceof AuthError) askForToken(e.message);
   }
 }
 
@@ -428,6 +418,7 @@ async function openFile(file) {
     catch (e) { searchMsg(`Could not read MIDI: ${e.message}`, true); }
     return;
   }
+  if (mode === "web") return transcribeInBrowser(file);
   const opts = currentOpts();
   const form = new FormData();
   form.append("file", file);
@@ -435,6 +426,37 @@ async function openFile(file) {
   form.append("separate", opts.separate ? "true" : "false");
   return runJob(() => api("/api/jobs/file", { method: "POST", body: form }),
     file.name, null, { download: false, opts, fallbackName: file.name });
+}
+
+// ------------------------------------------------------------------ website: transcribe in the browser
+
+function setTxProgress(p) {
+  const bar = $("txBar");
+  bar.className = "bar-fill determinate";
+  bar.style.width = `${Math.round(p * 100)}%`;
+}
+
+async function transcribeInBrowser(file) {
+  const mine = run = { cancelled: false, jobId: null };
+  showLoading(file.name, null, { download: false });
+  $("txLbl").textContent = "Listening and writing the notes on your device";
+  $("loadNote").textContent = "Loading the transcription engine…";
+  const started = performance.now();
+  const tick = setInterval(() => setSteps({ stage: "transcribing", download: 1, elapsed: (performance.now() - started) / 1000 }), 500);
+  try {
+    let engine;
+    try { engine = await import("./webtranscribe.js"); }
+    catch { throw new Error("Couldn't load the transcription engine. Check your internet connection and try again."); }
+    const { song: parsed, midiBlob } = await engine.transcribeInBrowser(file, (p) => { if (!mine.cancelled) setTxProgress(p); });
+    if (mine.cancelled) return;
+    if (!parsed.notes.length) throw new Error("No notes were found in that audio. Is it music?");
+    loadSong(parsed, `${file.name} (Basic Pitch, in your browser)`);
+    offerMidi(midiBlob, file.name);
+  } catch (e) {
+    if (!mine.cancelled) loadingFailed(e.message);
+  } finally {
+    clearInterval(tick);
+  }
 }
 
 function cancelRun() {
@@ -507,7 +529,6 @@ function syncControls() {
   $("mute").checked = settings.mute;
   $("engine").value = settings.engine;
   $("instrument").value = settings.instrument;
-  if (document.activeElement !== $("token")) $("token").value = getToken();
   $("voice").value = voiceById(settings.voice).id;
   if (document.activeElement !== $("kbSearch")) $("kbSearch").value = settings.keyboard;
   renderInstrumentChip();
@@ -564,7 +585,9 @@ on("voiceNext", "click", () => chooseVoice(stepVoice(settings.voice, 1)));
 change("separate", (el) => { settings.separate = el.checked; });
 
 on("file", "change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openFile(f); });
-on("demo", "click", () => { $("download").hidden = true; loadSong(demoSong(), "Demo song"); });
+const openDemo = () => { $("download").hidden = true; loadSong(demoSong(), "Demo song"); };
+on("demo", "click", openDemo);
+on("demoWeb", "click", openDemo);
 on("searchForm", "submit", (e) => { e.preventDefault(); runSearch($("q").value); });
 on("backSearch", "click", () => showPage("search"));
 on("loadCancel", "click", cancelRun);
@@ -575,16 +598,6 @@ document.querySelectorAll(".gear").forEach((b) => b.addEventListener("click", ()
 on("settingsClose", "click", () => $("settings").close());
 $("settings").addEventListener("close", () => { learn = null; setLearnMsg(""); });
 $("settings").addEventListener("click", (e) => { if (e.target === $("settings")) $("settings").close(); }); // backdrop
-on("token", "input", () => { setToken($("token").value.trim()); $("tokenMsg").textContent = ""; });
-on("tokenCheck", "click", async () => {
-  $("tokenMsg").textContent = "Checking…";
-  try {
-    const res = await api("/api/auth");
-    const info = res.ok ? await res.json() : null;
-    $("tokenMsg").textContent = !info ? `The server answered ${res.status}.`
-      : info.required ? "Token accepted." : "This server needs no token.";
-  } catch (e) { $("tokenMsg").textContent = e instanceof AuthError ? `Not accepted: ${e.message}` : serverDown(e); }
-});
 on("instrument", "input", () => { settings.instrument = $("instrument").value; save(); renderInstrumentChip(); });
 
 // ---- keyboard model search (combobox)
@@ -668,6 +681,11 @@ window.addEventListener("keydown", (e) => {
 
 // ------------------------------------------------------------------ start
 
+// The same page is the desktop app (a backend is serving it) or the website (static files only).
+const mode = await detectMode();
+document.body.dataset.mode = mode;
+for (const a of document.querySelectorAll(".downloadApp")) a.href = (window.PIANO_CONFIG || {}).downloadUrl || "#";
+
 syncControls();
 refit();
 loadSong(demoSong(), "Demo song", false); // ready behind the scenes: the app opens on the search page
@@ -677,4 +695,4 @@ if (input.supported && navigator.permissions) {
   navigator.permissions.query({ name: "midi" }).then((p) => { if (p.state === "granted") connectMidi(); }).catch(() => {});
 }
 requestAnimationFrame(frame);
-window.__piano = { clock, settings, get fitted() { return fitted; }, score, audio }; // for debugging in devtools
+window.__piano = { clock, settings, get fitted() { return fitted; }, get song() { return song; }, score, audio, mode }; // for debugging in devtools

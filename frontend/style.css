@@ -103,4 +103,15 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .menu li span { color: #8e97a2; }
 .menu .none { color: #8e97a2; cursor: default; }
 
-.grow { flex: 1; } .grow input { flex: 1; min-width: 0; }
+
+/* ---- website (web) and desktop app (desktop) modes; "detecting" shows neither until the check is done ---- */
+body:not([data-mode="web"]) .web-only { display: none !important; }
+body:not([data-mode="desktop"]) .desktop-only { display: none !important; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 20px; text-align: center;
+  background: #14171b; border: 2px dashed #3a414a; border-radius: 14px; color: #8e97a2; cursor: pointer; }
+.drop:hover, .drop:focus, .drop.over { border-color: #17a676; background: #17211d; outline: 0; }
+.drop .big { font-size: 20px; color: #e8ecf0; }
+.getapp { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; margin-top: 10px; }
+.getapp .hint { max-width: 520px; }
+.hint a, .hint a:visited { color: #7fe3bd; }
+.bar-fill.determinate { opacity: 1; animation: none; margin-left: 0; transition: width .3s; }

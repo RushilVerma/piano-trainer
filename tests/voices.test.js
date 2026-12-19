@@ -1,8 +1,8 @@
-// Run: node --test frontend/tests
+// Run: node --test tests
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VOICES, DEFAULT_VOICE, voiceById, stepVoice } from "../js/voices.js";
-import { KEYBOARD_MODELS, DEFAULT_KEYBOARD, PRESETS, searchKeyboards } from "../js/keyboard.js";
+import { VOICES, DEFAULT_VOICE, voiceById, stepVoice } from "../frontend/js/voices.js";
+import { KEYBOARD_MODELS, DEFAULT_KEYBOARD, PRESETS, searchKeyboards } from "../frontend/js/keyboard.js";
 
 test("voice ids and labels are unique, and there is a choice of voices", () => {
   assert.ok(VOICES.length >= 8);
