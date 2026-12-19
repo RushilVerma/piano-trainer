@@ -1,6 +1,0 @@
-# Copy to .dev.vars for `wrangler dev`. For the real deployment use `npx wrangler secret put NAME`.
-# A long random string: openssl rand -hex 24
-ACCESS_TOKEN=change-me
-# Optional, for YouTube from the cloud (see README):
-# YT_PROXY=http://user:password@proxy.example.com:8080
-# YT_COOKIES=<the text of a cookies.txt file>

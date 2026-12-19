@@ -6,7 +6,6 @@ then open http://localhost:8000
 """
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -21,8 +20,7 @@ from . import transcribe as tx
 from . import youtube as yt
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
-# PIANO_MAX_UPLOAD_MB: the cloud sets it below Cloudflare's request size limit.
-MAX_UPLOAD = int(os.environ.get("PIANO_MAX_UPLOAD_MB", "200")) * 1024 * 1024
+MAX_UPLOAD = 200 * 1024 * 1024
 
 app = FastAPI(title="Piano Trainer")
 
@@ -37,14 +35,9 @@ async def revalidate(request, call_next):
 
 @app.get("/health")
 def health():
-    """Cheap readiness check (the Cloudflare Worker polls it while the container starts)."""
-    return {"ok": True}
-
-
-@app.get("/api/auth")
-def auth():
-    # Locally there is no password. In the cloud the Worker answers this itself and checks the token.
-    return {"ok": True, "required": False}
+    """Cheap readiness check. The page also uses it to tell the desktop app (backend present)
+    from the website (static files only, no backend)."""
+    return {"ok": True, "app": "piano-trainer"}
 
 
 @app.get("/api/status")
@@ -113,18 +106,12 @@ def start_job(req: JobRequest):
         raise HTTPException(400, f"engine {req.engine!r} is not installed on the server")
     if req.separate and not tx.engine_status()["demucs"]:
         raise HTTPException(400, "Demucs is not installed on the server")
-    try:
-        return jobs.start(req.video_id, req.engine, req.separate).view()
-    except jobs.Busy as e:
-        raise HTTPException(429, str(e)) from e
+    return jobs.start(req.video_id, req.engine, req.separate).view()
 
 
 @app.post("/api/jobs/file")
 def start_file_job(file: UploadFile = File(...), separate: bool = Form(False), engine: str = Form(tx.DEFAULT_ENGINE)):
-    """Transcribe an uploaded file as a job the browser polls, like a YouTube song.
-
-    (/api/transcribe does the same in one long request, which Cloudflare cuts off after 100 s.)
-    """
+    """Transcribe an uploaded file as a job the browser polls, like a YouTube song."""
     if engine not in tx.ENGINES:
         raise HTTPException(400, f"engine must be one of {tx.ENGINES}")
     if not tx.engine_status().get(engine):
@@ -140,10 +127,8 @@ def start_file_job(file: UploadFile = File(...), separate: bool = Form(False), e
         if src.stat().st_size > MAX_UPLOAD:
             raise HTTPException(413, f"file too large ({MAX_UPLOAD // 2**20} MB max)")
         return jobs.start(engine=engine, separate=separate, source=src, title=file.filename or "song", workdir=workdir).view()
-    except BaseException as e:  # the job removes the folder itself once it has started
+    except BaseException:  # the job removes the folder itself once it has started
         shutil.rmtree(workdir, ignore_errors=True)
-        if isinstance(e, jobs.Busy):
-            raise HTTPException(429, str(e)) from e
         raise
 
 

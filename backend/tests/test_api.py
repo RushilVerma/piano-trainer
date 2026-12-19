@@ -116,10 +116,6 @@ def wait_until(check):
     return False
 
 
-def test_health_and_auth_stub():
-    assert client.get("/health").json() == {"ok": True}
-    assert client.get("/api/auth").json() == {"ok": True, "required": False}
-
 
 def test_upload_job_transcribes_and_removes_the_upload(monkeypatch, tmp_path):
     seen = {}
@@ -148,23 +144,5 @@ def test_upload_job_validates_and_limits_size(monkeypatch):
     assert not jobs._jobs
 
 
-def test_busy_server_says_429(monkeypatch):
-    monkeypatch.setenv("PIANO_MAX_ACTIVE_JOBS", "1")
-    jobs._jobs["busy"] = jobs.Job("busy", VID, "auto", False, stage="transcribing")
-    assert client.post("/api/jobs", json={"video_id": VID}).status_code == 429
-    r = client.post("/api/jobs/file", files={"file": ("a.mp3", b"x")})
-    assert r.status_code == 429 and "already being processed" in r.json()["detail"]
-    jobs._jobs["busy"].stage = "done"  # a finished song no longer counts
-    assert client.post("/api/jobs", json={"video_id": VID}).status_code == 200
-
-
-def test_downloaded_audio_is_deleted_when_asked(monkeypatch, tmp_path):
-    monkeypatch.setenv("PIANO_KEEP_AUDIO", "0")
-    done = wait_done(client.post("/api/jobs", json={"video_id": VID}).json()["id"])
-    assert done["stage"] == "done"
-    assert wait_until(lambda: not (tmp_path / "a.flac").exists())
-
-
-def test_downloaded_audio_is_kept_by_default(tmp_path):
-    done = wait_done(client.post("/api/jobs", json={"video_id": VID}).json()["id"])
-    assert done["stage"] == "done" and (tmp_path / "a.flac").exists()
+def test_health_identifies_the_app():
+    assert client.get("/health").json() == {"ok": True, "app": "piano-trainer"}

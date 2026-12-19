@@ -13,3 +13,4 @@ demucs>=4.0.1
 transkun>=2.0
 yt-dlp[default]>=2025.11  # YouTube search and download (the extra adds the JS challenge solver); update often
 imageio-ffmpeg>=0.5  # bundled ffmpeg for yt-dlp (nothing needed on PATH)
+deno>=2  # JavaScript runtime for yt-dlp, so YouTube works without Node.js installed

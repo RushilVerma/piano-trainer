@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Callable
@@ -47,38 +48,21 @@ def _js_runtimes() -> dict:
     """YouTube needs a JavaScript runtime to be extracted reliably; without one, 403s are common.
 
     yt-dlp only looks for deno by default, so hand it node (or bun) if that is what is installed.
+    The `deno` pip package puts its program next to Python, which is not on PATH, so look there too.
     """
+    exe_dir = Path(sys.executable).parent
+    search = os.pathsep.join([str(exe_dir), str(exe_dir / "Scripts"), os.environ.get("PATH", "")])
     for name in ("deno", "node", "bun"):
-        if path := shutil.which(name):
+        if path := shutil.which(name, path=search):
             return {name: {"path": path}}
     return {}
 
 
-def _cookie_file() -> str | None:
-    """YT_COOKIES holds the text of a cookies.txt; yt-dlp wants a file, so write it out once."""
-    text = os.environ.get("YT_COOKIES", "").strip()
-    if not text:
-        return None
-    path = ROOT / "cache" / "yt_cookies.txt"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8")
-    return str(path)
-
-
 def _base_opts() -> dict:
-    """Options for every yt-dlp call.
-
-    Cloud servers are often blocked by YouTube ("confirm you're not a bot"). Two optional settings help:
-    YT_PROXY (a proxy URL, such as a residential one) and YT_COOKIES (the text of a cookies.txt).
-    """
+    """Options for every yt-dlp call."""
     base = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True}
     if runtimes := _js_runtimes():
         base["js_runtimes"] = runtimes
-    if proxy := os.environ.get("YT_PROXY", "").strip():
-        base["proxy"] = proxy
-    if cookies := _cookie_file():
-        base["cookiefile"] = cookies
     return base
 
 
@@ -171,8 +155,7 @@ def download_audio(
                 time.sleep(RETRY_DELAY * attempt)
     raise YoutubeError(
         f"Download failed after {DOWNLOAD_ATTEMPTS} tries: {clean_error(last)}. "
-        "Try again, or update yt-dlp (pip install -U yt-dlp). "
-        "If YouTube is blocking this server, upload the audio file instead.", 502)
+        "Try again, or update yt-dlp (pip install -U yt-dlp).", 502)
 
 
 def _remove_partials(video_id: str) -> None:

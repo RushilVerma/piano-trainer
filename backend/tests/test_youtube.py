@@ -153,21 +153,19 @@ def test_a_too_long_video_is_not_retried(fake, monkeypatch):
 
 
 def test_js_runtime_is_passed_when_one_is_installed(monkeypatch):
-    monkeypatch.setattr(yt.shutil, "which", lambda name: "/bin/node" if name == "node" else None)
+    monkeypatch.setattr(yt.shutil, "which", lambda name, path=None: "/bin/node" if name == "node" else None)
     assert yt._js_runtimes() == {"node": {"path": "/bin/node"}}
-    monkeypatch.setattr(yt.shutil, "which", lambda name: None)
+    monkeypatch.setattr(yt.shutil, "which", lambda name, path=None: None)
     assert yt._js_runtimes() == {}
 
 
-def test_proxy_and_cookies_come_from_the_environment(monkeypatch, tmp_path):
-    monkeypatch.setattr(yt, "ROOT", tmp_path)
-    monkeypatch.delenv("YT_PROXY", raising=False)
-    monkeypatch.delenv("YT_COOKIES", raising=False)
-    plain = yt._base_opts()
-    assert "proxy" not in plain and "cookiefile" not in plain
-
-    monkeypatch.setenv("YT_PROXY", " http://user:pw@proxy.example:8080 ")
-    monkeypatch.setenv("YT_COOKIES", "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tX\tY\n")
-    opts = yt._base_opts()
-    assert opts["proxy"] == "http://user:pw@proxy.example:8080"
-    assert open(opts["cookiefile"], encoding="utf-8").read().startswith("# Netscape HTTP Cookie File")
+def test_js_runtime_is_also_looked_for_next_to_python(monkeypatch, tmp_path):
+    """The deno pip package installs its program beside Python (or in Scripts), which is not on PATH."""
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    deno = scripts / "deno.exe"
+    deno.write_bytes(b"")
+    monkeypatch.setattr(yt.sys, "executable", str(tmp_path / "python.exe"))
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(yt.shutil, "which", lambda name, path=None: str(deno) if name == "deno" and str(scripts) in (path or "") else None)
+    assert yt._js_runtimes() == {"deno": {"path": str(deno)}}
