@@ -1,4 +1,5 @@
 """Tests for the search and job endpoints. Download and transcription are replaced by fakes."""
+import inspect
 import time
 
 import pytest
@@ -11,6 +12,7 @@ from backend import youtube as yt
 
 VID = "dQw4w9WgXcQ"
 client = TestClient(app_mod.app)
+REAL_TRANSCRIBE = tx.transcribe_file  # the fixture below swaps tx.transcribe_file for a fake
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +66,13 @@ def test_job_runs_and_serves_midi():
     assert done["stage"] == "done" and done["title"] == "A Song" and done["engine"] == "transkun"
     m = client.get(f"/api/jobs/{done['id']}/midi")
     assert m.status_code == 200 and m.content == b"MThd" and m.headers["x-engine"] == "transkun"
+
+
+def test_transkun_is_the_default_engine():
+    assert tx.DEFAULT_ENGINE == "transkun"
+    job = client.post("/api/jobs", json={"video_id": VID}).json()  # no engine given
+    assert jobs.get(job["id"]).engine == "transkun"
+    assert inspect.signature(REAL_TRANSCRIBE).parameters["engine"].default == "transkun"
 
 
 def test_midi_before_done_is_409():

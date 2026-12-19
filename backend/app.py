@@ -47,7 +47,7 @@ def status():
 def transcribe(
     file: UploadFile = File(...),
     separate: bool = Form(False),
-    engine: str = Form("auto"),
+    engine: str = Form(tx.DEFAULT_ENGINE),
 ):
     # Plain `def`: FastAPI runs it in a worker thread, so the long model run
     # does not block the server.
@@ -85,7 +85,7 @@ def search(q: str = "", instrument: str = "piano"):
 
 class JobRequest(BaseModel):
     video_id: str
-    engine: str = "auto"
+    engine: str = tx.DEFAULT_ENGINE
     separate: bool = False
 
 

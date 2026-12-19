@@ -55,10 +55,11 @@ The **⚙ Settings** button (top right of every page) holds:
   counts are from the makers' specs as I remember them; check yours or use a custom range.
 - **Keys** – 25–88 keys or a custom range, or **Learn from keyboard** (press the lowest, then the highest key).
   Notes outside your range move by octaves and get a dashed outline.
-- **Engine:** **Auto** (default) listens for singing and picks one of the two below (piano pieces get
-  Transkun on the isolated piano). **Piano cover** is for songs with vocals: the sung tune in the right hand, the
-  bass and a thinned backing pattern in the left. **Transkun** or **ByteDance** (also detects the
-  sustain pedal) for recordings of a real piano.
+- **Engine:** **Transkun** (default) transcribes the audio as it is, best for piano recordings. Turn on
+  **Isolate piano** first for songs with vocals or drums. **Auto** listens for singing and picks for each
+  song (piano pieces get Transkun on the isolated piano; songs with vocals get the piano cover).
+  **Piano cover** is for songs with vocals: the sung tune in the right hand, the bass and a thinned backing
+  pattern in the left. **ByteDance** (also detects the sustain pedal) is a second option for piano recordings.
 - **Isolate piano:** turn on for songs with vocals or drums (Demucs).
 
 On the practice page:

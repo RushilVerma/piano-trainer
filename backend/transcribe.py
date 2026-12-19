@@ -32,6 +32,7 @@ BYTEDANCE_URL = (
 )
 
 ENGINES = ("auto", "bytedance", "transkun", "cover_full")
+DEFAULT_ENGINE = "transkun"
 VOCAL_TIME = 0.15  # "auto": sung for more than this share of the song means it needs a cover
 
 _gpu_lock = threading.Lock()  # one model run at a time; the GPU has limited memory
@@ -198,7 +199,7 @@ def transcribe_transkun(audio_path: Path, midi_out: Path) -> None:
 
 # ---------------------------------------------------------------- public API
 
-def transcribe_file(src: Path, separate: bool = False, engine: str = "auto") -> tuple[Path, str]:
+def transcribe_file(src: Path, separate: bool = False, engine: str = DEFAULT_ENGINE) -> tuple[Path, str]:
     """Transcribe an audio file. Returns (cached MIDI path, engine actually used).
 
     "auto" picks "cover_full" for songs with singing, else Transkun on the isolated piano.
@@ -249,7 +250,7 @@ def main() -> None:
     p.add_argument("audio", type=Path)
     p.add_argument("midi_out", type=Path)
     p.add_argument("--separate", action="store_true", help="isolate piano with Demucs first")
-    p.add_argument("--engine", choices=ENGINES, default="auto")
+    p.add_argument("--engine", choices=ENGINES, default=DEFAULT_ENGINE)
     a = p.parse_args()
     shutil.copyfile(transcribe_file(a.audio, a.separate, a.engine)[0], a.midi_out)
     print(a.midi_out)

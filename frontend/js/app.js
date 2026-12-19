@@ -12,12 +12,12 @@ const HIT_WINDOW = 0.3; // seconds either side of a note that still counts as on
 const SELF_SEPARATING = ["auto", "cover_full"];
 const settings = Object.assign(
   { preset: "88", low: 36, high: 96, transpose: 0, handMode: "split", split: 60, speed: 1,
-    zoom: 3, practice: "", wait: false, mute: true, engine: "auto", separate: false, level: "hard",
+    zoom: 3, practice: "", wait: false, mute: true, engine: "transkun", separate: false, level: "hard",
     instrument: "piano", keyboard: "" },
   JSON.parse(localStorage.getItem(STORE) || "{}"),
 );
-// Saved settings from before "auto" existed: switch them once.
-if (!settings.autoDefault) Object.assign(settings, { engine: "auto", level: "hard", autoDefault: true });
+// Transkun became the default engine: switch saved settings once (the engine can still be changed afterwards).
+if (!settings.transkunDefault) Object.assign(settings, { engine: "transkun", separate: false, transkunDefault: true });
 const save = () => localStorage.setItem(STORE, JSON.stringify(settings));
 
 const renderer = new Renderer($("view"));
