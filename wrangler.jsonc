@@ -1,0 +1,30 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "piano-trainer",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-12-19",
+
+	// The web page. /api/* runs the Worker first (token check, then the container).
+	"assets": {
+		"directory": "./frontend",
+		"binding": "ASSETS",
+		"run_worker_first": ["/api/*"]
+	},
+
+	// The Python backend, built from ./Dockerfile. The Durable Object class picks the instance size.
+	"containers": [
+		{
+			"class_name": "PianoBackend",
+			"scheduling_policy": "durable_object",
+			"images": { "base": { "dockerfile": "./Dockerfile" } }
+		}
+	],
+	"durable_objects": {
+		"bindings": [{ "name": "BACKEND", "class_name": "PianoBackend" }]
+	},
+	"exports": {
+		"PianoBackend": { "type": "durable-object", "storage": "sqlite" }
+	},
+
+	"observability": { "enabled": true }
+}

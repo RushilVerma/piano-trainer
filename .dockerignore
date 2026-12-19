@@ -1,0 +1,14 @@
+.git
+.venv
+.claude
+node_modules
+.wrangler
+.dev.vars
+docs
+worker
+backend/cache
+backend/models
+backend/tests
+backend/__pycache__
+**/__pycache__
+frontend/tests
