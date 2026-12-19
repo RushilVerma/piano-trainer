@@ -79,7 +79,8 @@ python -m venv .venv
 
 The website is the `frontend/` folder: plain static files, no build step. Upload that folder to Cloudflare
 (or any static host) yourself. Cloudflare's free plan is enough. The zip is committed, so a git-connected
-deploy has it too.
+deploy has it too. For a git-connected Cloudflare deploy, `wrangler.jsonc` points the Worker `fallingkeys` at
+`frontend/`: leave the build command empty and use the default deploy command, `npx wrangler deploy`.
 
 **Releasing a new version**
 
