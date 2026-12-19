@@ -45,7 +45,7 @@ only when the local backend is running (the page asks `/health`); anywhere else 
 
 ### Desktop app
 
-Download `PianoTrainer-windows.zip`, unzip it anywhere, and double-click **Start Piano Trainer.bat**.
+Download `PianoTrainer-windows-v<version>.zip`, unzip it anywhere, and double-click **Start Piano Trainer.bat**.
 The first start installs Python, PyTorch (CUDA if an NVIDIA GPU is found, otherwise CPU) and the models into
 the same folder, which takes a while; later starts open at once. See `desktop/README.txt` (shipped in the zip).
 The installer is unsigned, so Windows SmartScreen may warn: choose *More info* > *Run anyway*.
@@ -78,13 +78,22 @@ python -m venv .venv
 ### Publishing the website
 
 The website is the `frontend/` folder: plain static files, no build step. Upload that folder to Cloudflare
-Pages (or any static host) yourself. Cloudflare's free plan is enough.
+(or any static host) yourself. Cloudflare's free plan is enough. The zip is committed, so a git-connected
+deploy has it too.
 
-1. Build the installer into the folder you will upload: `.venv\Scripts\python -m desktop.build_zip`
-   writes `frontend/downloads/PianoTrainer-windows.zip` (about 50 KB; git ignores it).
-2. Upload `frontend/`. `frontend/_headers` sets a few security headers on Cloudflare Pages.
-3. The download button's address is `downloadUrl` in `frontend/config.js`; change it to host the zip elsewhere
-   (a GitHub release, for instance).
+**Releasing a new version**
+
+1. Change the number in the `VERSION` file (`1.2.3` form). It is the only place to edit.
+2. Run `.venv\Scripts\python -m desktop.build_zip`. It writes
+   `frontend/downloads/PianoTrainer-windows-v<version>.zip` (about 50 KB), deletes the older zip, and rewrites
+   `frontend/config.js` so the download button points at the new file.
+3. Commit `VERSION`, `frontend/config.js` and the zip together, then upload `frontend/`.
+   `frontend/_headers` sets a few security headers on Cloudflare.
+
+Rebuild whenever `backend/`, `frontend/` or `desktop/` change, because the zip holds a copy of the app. The
+version shows in the page (Settings, and on the download button), in `/health`, in the launcher window title
+and in `README.txt` inside the zip. To host the zip elsewhere (a GitHub release, for instance), put its full
+address in `downloadUrl` in `frontend/config.js` after building.
 
 The page loads Tone.js, @tonejs/midi, TensorFlow.js and Basic Pitch (with its model) from jsDelivr, and the
 piano samples from the internet.

@@ -54,6 +54,39 @@ def test_scripts_are_plain_ascii(names):
             z.read(f"PianoTrainer/{name}").decode("ascii")
 
 
+def test_the_version_ships_inside_the_zip(names):
+    _, out = names
+    version = (build_zip.ROOT / "VERSION").read_text().strip()
+    with zipfile.ZipFile(out) as z:
+        assert z.read("PianoTrainer/app/VERSION").decode().strip() == version
+        assert z.read("PianoTrainer/README.txt").decode().startswith(f"Version {version}\r\n")
+
+
+def test_zip_name_carries_the_version():
+    assert build_zip.zip_name("1.2.3") == "PianoTrainer-windows-v1.2.3.zip"
+
+
+def test_a_malformed_version_is_refused(tmp_path):
+    bad = tmp_path / "VERSION"
+    bad.write_text("v1\n")
+    with pytest.raises(SystemExit):
+        build_zip.read_version(bad)
+
+
+def test_config_points_the_website_at_the_versioned_zip(tmp_path):
+    cfg = tmp_path / "config.js"
+    build_zip.write_config(cfg, "2.0.1")
+    text = cfg.read_text()
+    assert 'version: "2.0.1"' in text and 'downloadUrl: "downloads/PianoTrainer-windows-v2.0.1.zip"' in text
+    assert "\r" not in text
+
+
+def test_a_custom_output_path_leaves_the_website_alone(tmp_path):
+    before = build_zip.CONFIG_JS.read_bytes()
+    build_zip.build(tmp_path / "x.zip")
+    assert build_zip.CONFIG_JS.read_bytes() == before
+
+
 def test_building_twice_replaces_the_file(tmp_path):
     target = tmp_path / "x.zip"
     build_zip.build(target)

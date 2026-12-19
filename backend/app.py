@@ -18,11 +18,12 @@ from pydantic import BaseModel
 from . import jobs
 from . import transcribe as tx
 from . import youtube as yt
+from .version import get_version
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 MAX_UPLOAD = 200 * 1024 * 1024
 
-app = FastAPI(title="Piano Trainer")
+app = FastAPI(title="Piano Trainer", version=get_version())
 
 
 @app.middleware("http")
@@ -37,7 +38,7 @@ async def revalidate(request, call_next):
 def health():
     """Cheap readiness check. The page also uses it to tell the desktop app (backend present)
     from the website (static files only, no backend)."""
-    return {"ok": True, "app": "piano-trainer"}
+    return {"ok": True, "app": "piano-trainer", "version": get_version()}
 
 
 @app.get("/api/status")
