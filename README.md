@@ -5,6 +5,24 @@ Uses pretrained open-source models; nothing is trained from scratch.
 
 ## Demo
 
+**Desktop app** (search, upload, practice). The recording is sped up 2x while the notes are written; the
+[full video](docs/video/desktop-demo.mp4) has no sound, since a screen recording of the headless browser
+carries none.
+
+![Desktop app: search page, settings, upload, writing the notes, practice](docs/video/desktop-demo.gif)
+
+**Website** (upload only, the notes are written in the browser): [full video](docs/video/web-demo.mp4).
+
+![Website: upload page, settings, notes written in the browser, practice](docs/video/web-demo.gif)
+
+| Desktop app: search | Settings: keyboard model | Writing the notes |
+|---|---|---|
+| ![](docs/screenshots/desktop-search.png) | ![](docs/screenshots/desktop-settings.png) | ![](docs/screenshots/desktop-loading.png) |
+
+| Website: upload page | Website: settings | Practice: voice switch |
+|---|---|---|
+| ![](docs/screenshots/web-home.png) | ![](docs/screenshots/web-settings.png) | ![](docs/screenshots/desktop-voice.png) |
+
 The built-in demo song, playing (blue is the left hand, green the right):
 
 ![Demo song playing: falling notes over an 88-key piano](docs/screenshots/demo-playing.png)
@@ -13,7 +31,27 @@ Practising both hands on 61 keys with **Wait for me**, paused until the keys are
 
 ![Wait mode on a 61-key piano with the score counters](docs/screenshots/demo-wait-mode.png)
 
-## Run
+## Two ways to use it
+
+| | **Website** | **Desktop app** (Windows) |
+|---|---|---|
+| Search YouTube by song name | no | yes |
+| Upload an audio file | yes, transcribed **in your browser** (Spotify Basic Pitch) | yes, transcribed on your PC (Transkun / ByteDance / Demucs engines, uses the GPU if there is one) |
+| Accuracy | rougher: on two test clips it matched Transkun's notes with F1 0.53 and 0.79 (onset within 50 ms) | best |
+| Needs | any modern browser; the audio never leaves your device; clips up to 10 minutes | the one-time install below (3-5 GB) |
+
+The website has a **Desktop app** button that downloads the installer zip. The app shows the search page
+only when the local backend is running (the page asks `/health`); anywhere else it shows the upload page.
+
+### Desktop app
+
+Download `PianoTrainer-windows.zip`, unzip it anywhere, and double-click **Start Piano Trainer.bat**.
+The first start installs Python, PyTorch (CUDA if an NVIDIA GPU is found, otherwise CPU) and the models into
+the same folder, which takes a while; later starts open at once. See `desktop/README.txt` (shipped in the zip).
+The installer is unsigned, so Windows SmartScreen may warn: choose *More info* > *Run anyway*.
+Only Windows 10/11 is supported; I have not tried other systems.
+
+### Run from source
 
 From this folder, in PowerShell:
 
@@ -21,9 +59,9 @@ From this folder, in PowerShell:
 .venv\Scripts\python -m uvicorn backend.app:app --port 8000
 ```
 
-Open http://localhost:8000 in Chrome or Edge.
+Open http://localhost:8000 in Chrome or Edge (the backend serves the page, so it opens in desktop mode).
 
-### First-time setup on another machine
+First-time setup on another machine:
 
 ```powershell
 python -m venv .venv
@@ -36,6 +74,20 @@ python -m venv .venv
 ```
 
 (The `.venv` on this machine was created with `--system-site-packages` to reuse the installed CUDA torch.)
+
+### Publishing the website
+
+The website is the `frontend/` folder: plain static files, no build step. Upload that folder to Cloudflare
+Pages (or any static host) yourself. Cloudflare's free plan is enough.
+
+1. Build the installer into the folder you will upload: `.venv\Scripts\python -m desktop.build_zip`
+   writes `frontend/downloads/PianoTrainer-windows.zip` (about 50 KB; git ignores it).
+2. Upload `frontend/`. `frontend/_headers` sets a few security headers on Cloudflare Pages.
+3. The download button's address is `downloadUrl` in `frontend/config.js`; change it to host the zip elsewhere
+   (a GitHub release, for instance).
+
+The page loads Tone.js, @tonejs/midi, TensorFlow.js and Basic Pitch (with its model) from jsDelivr, and the
+piano samples from the internet.
 
 ## Use
 
@@ -82,73 +134,16 @@ Downloading from YouTube may go against its Terms of Service; use it for persona
 
 Models download on first use. Transcriptions and downloaded audio are cached in `backend/cache/`
 (a 4-minute song is about 25 MB of audio; delete `backend/cache/yt/` to free the space).
-The page loads Tone.js, @tonejs/midi and the piano samples from the internet.
 
 ## Tests
 
 ```powershell
 .venv\Scripts\pip install -r backend\requirements-dev.txt
 .venv\Scripts\python -m pytest backend/tests -q
-npm install
-npm test
+node --test tests
 ```
 
-None of them needs network, GPU or models. `npm test` covers the frontend and the Cloudflare Worker.
-
-## Deploying to Cloudflare
-
-The whole app can run on Cloudflare, with no PC involved:
-
-- The **web page** is served by a Worker as static files (`frontend/`).
-- The **Python backend** (search, download, transcription) runs in a
-  [Cloudflare Container](https://developers.cloudflare.com/containers/) built from the `Dockerfile`.
-  The Worker (`worker/`) starts it on demand and puts it to sleep after 10 idle minutes, so you pay
-  only while it runs. All `/api/*` requests go through the Worker, which checks the access token
-  *before* the container is started.
-
-```text
-browser -> Worker: checks the access token
-             |-> web page files
-             '-> Container: FastAPI + Transkun / Demucs, CPU
-```
-
-**What you need:** a Cloudflare account on the Workers Paid plan (Containers are not on the free plan),
-Node.js 20+, and Docker running on the machine that deploys (Wrangler builds the image with it).
-
-```powershell
-npm install
-npx wrangler login
-npx wrangler deploy
-npx wrangler secret put ACCESS_TOKEN
-```
-
-1. `deploy` builds the image (several GB: CPU PyTorch plus the model weights), uploads it and prints the
-   address (`https://piano-trainer.<your-subdomain>.workers.dev`). Wait a few minutes after the first
-   deploy before the backend answers.
-2. `ACCESS_TOKEN` is the password for the site: paste a long random string (`openssl rand -hex 24`).
-   Until it is set the Worker refuses every API request. Open the site, press ⚙ and enter the token once;
-   the browser remembers it.
-
-Optional secrets, set the same way (`npx wrangler secret put NAME`), take effect when the container next starts:
-
-- `YT_PROXY` – a proxy URL for YouTube (`http://user:password@host:port`).
-- `YT_COOKIES` – the text of a `cookies.txt` exported from a browser:
-  `Get-Content -Raw cookies.txt | npx wrangler secret put YT_COOKIES`.
-- `SLEEP_AFTER_MINUTES` (a plain variable under `vars` in `wrangler.jsonc`) – idle time before the container stops.
-
-**Things to know**
-
-- **CPU only.** Cloudflare Containers have no GPU, and the biggest size is 4 vCPU / 12 GiB. On my 12-thread
-  PC with the GPU switched off, Transkun took about 0.6–1× the length of the song (a 94-second video in
-  57 s); expect it slower on 4 vCPUs. **Isolate piano**, **Piano cover** and **Auto** (all use Demucs) are
-  much slower and I have not timed them: the default (Transkun on the original audio) is the practical choice.
-- **YouTube may refuse Cloudflare's servers** (“confirm you're not a bot”). If so, use a proxy or cookies as
-  above (read YouTube's terms first; cookies belong to your account), or upload the audio file instead.
-- **Nothing is kept.** The container's disk is wiped whenever it sleeps, so finished songs and the cache are
-  gone and the same song is transcribed again next time. A song in progress is lost if the container restarts.
-- **One container, two songs at a time**; more requests get a “try again” message. Uploads are limited to 90 MB.
-- The first request after a quiet spell shows “Waking up the server…” while the container starts.
-- `npx wrangler dev` runs the whole thing locally, but needs Docker too.
+None of them needs network, GPU or models. Node 20+ is needed for the frontend tests.
 
 ## Command line
 
