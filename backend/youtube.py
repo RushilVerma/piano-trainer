@@ -6,6 +6,7 @@ nothing needs to be on PATH.
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import time
@@ -53,14 +54,39 @@ def _js_runtimes() -> dict:
     return {}
 
 
+def _cookie_file() -> str | None:
+    """YT_COOKIES holds the text of a cookies.txt; yt-dlp wants a file, so write it out once."""
+    text = os.environ.get("YT_COOKIES", "").strip()
+    if not text:
+        return None
+    path = ROOT / "cache" / "yt_cookies.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def _base_opts() -> dict:
+    """Options for every yt-dlp call.
+
+    Cloud servers are often blocked by YouTube ("confirm you're not a bot"). Two optional settings help:
+    YT_PROXY (a proxy URL, such as a residential one) and YT_COOKIES (the text of a cookies.txt).
+    """
+    base = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True}
+    if runtimes := _js_runtimes():
+        base["js_runtimes"] = runtimes
+    if proxy := os.environ.get("YT_PROXY", "").strip():
+        base["proxy"] = proxy
+    if cookies := _cookie_file():
+        base["cookiefile"] = cookies
+    return base
+
+
 def _ydl(opts: dict):
     """Build a YoutubeDL. A function of its own so tests can replace it."""
     import yt_dlp
 
-    base = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True}
-    if runtimes := _js_runtimes():
-        base["js_runtimes"] = runtimes
-    return yt_dlp.YoutubeDL({**base, **opts})
+    return yt_dlp.YoutubeDL({**_base_opts(), **opts})
 
 
 def _ffmpeg() -> str | None:
@@ -130,20 +156,30 @@ def download_audio(
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
         try:
             return _download_once(video_id, on_progress, cancelled)
-        except (YoutubeError, Cancelled):
+        except YoutubeError:
+            raise
+        except Cancelled:
+            _remove_partials(video_id)
             raise
         except Exception as e:
             last = e
             if cancelled():
+                _remove_partials(video_id)
                 raise Cancelled() from e
-            for part in AUDIO_DIR.glob(f"{video_id}.*"):  # half-downloaded leftovers
-                if part.suffix != ".flac":
-                    part.unlink(missing_ok=True)
+            _remove_partials(video_id)
             if attempt < DOWNLOAD_ATTEMPTS:
                 time.sleep(RETRY_DELAY * attempt)
     raise YoutubeError(
         f"Download failed after {DOWNLOAD_ATTEMPTS} tries: {clean_error(last)}. "
-        "Try again, or update yt-dlp (pip install -U yt-dlp).", 502)
+        "Try again, or update yt-dlp (pip install -U yt-dlp). "
+        "If YouTube is blocking this server, upload the audio file instead.", 502)
+
+
+def _remove_partials(video_id: str) -> None:
+    """Delete half-downloaded files (anything but the finished .flac) left by a failed or cancelled try."""
+    for part in AUDIO_DIR.glob(f"{video_id}.*"):
+        if part.suffix != ".flac":
+            part.unlink(missing_ok=True)
 
 
 def _download_once(video_id: str, on_progress, cancelled) -> tuple[Path, str]:

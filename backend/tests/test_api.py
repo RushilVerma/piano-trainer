@@ -25,6 +25,7 @@ def fakes(monkeypatch, tmp_path):
         if state["error"]:
             raise yt.YoutubeError(state["error"], 502)
         on_progress and on_progress(1.0)
+        (tmp_path / "a.flac").write_bytes(b"audio")
         return tmp_path / "a.flac", "A Song"
 
     monkeypatch.setattr(yt, "download_audio", download)
@@ -105,3 +106,65 @@ def test_old_jobs_are_forgotten(monkeypatch):
     monkeypatch.setattr(jobs, "MAX_JOBS", 2)
     ids = [jobs.start(VID, run_in_thread=False).id for _ in range(3)]
     assert jobs.get(ids[0]) is None and jobs.get(ids[2]) is not None
+
+
+def wait_until(check):
+    for _ in range(100):
+        if check():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_health_and_auth_stub():
+    assert client.get("/health").json() == {"ok": True}
+    assert client.get("/api/auth").json() == {"ok": True, "required": False}
+
+
+def test_upload_job_transcribes_and_removes_the_upload(monkeypatch, tmp_path):
+    seen = {}
+
+    def transcribe(src, separate, engine):
+        seen["existed"] = src.exists()
+        seen["name"] = src.name
+        return tmp_path / "song.mid", "transkun"
+
+    monkeypatch.setattr(tx, "transcribe_file", transcribe)
+    r = client.post("/api/jobs/file", files={"file": ("My Song.mp3", b"audio bytes")}, data={"engine": "transkun"})
+    assert r.status_code == 200
+    done = wait_done(r.json()["id"])
+    assert done["stage"] == "done" and done["title"] == "My Song.mp3" and done["engine"] == "transkun"
+    assert seen == {"existed": True, "name": "upload.mp3"}
+    assert client.get(f"/api/jobs/{done['id']}/midi").status_code == 200
+    job = jobs.get(done["id"])
+    assert wait_until(lambda: not job.workdir.exists()), "the uploaded file should be deleted afterwards"
+
+
+def test_upload_job_validates_and_limits_size(monkeypatch):
+    assert client.post("/api/jobs/file", files={"file": ("a.mp3", b"x")}, data={"engine": "magic"}).status_code == 400
+    monkeypatch.setattr(app_mod, "MAX_UPLOAD", 3)
+    r = client.post("/api/jobs/file", files={"file": ("a.mp3", b"too long for the limit")})
+    assert r.status_code == 413 and "MB max" in r.json()["detail"]
+    assert not jobs._jobs
+
+
+def test_busy_server_says_429(monkeypatch):
+    monkeypatch.setenv("PIANO_MAX_ACTIVE_JOBS", "1")
+    jobs._jobs["busy"] = jobs.Job("busy", VID, "auto", False, stage="transcribing")
+    assert client.post("/api/jobs", json={"video_id": VID}).status_code == 429
+    r = client.post("/api/jobs/file", files={"file": ("a.mp3", b"x")})
+    assert r.status_code == 429 and "already being processed" in r.json()["detail"]
+    jobs._jobs["busy"].stage = "done"  # a finished song no longer counts
+    assert client.post("/api/jobs", json={"video_id": VID}).status_code == 200
+
+
+def test_downloaded_audio_is_deleted_when_asked(monkeypatch, tmp_path):
+    monkeypatch.setenv("PIANO_KEEP_AUDIO", "0")
+    done = wait_done(client.post("/api/jobs", json={"video_id": VID}).json()["id"])
+    assert done["stage"] == "done"
+    assert wait_until(lambda: not (tmp_path / "a.flac").exists())
+
+
+def test_downloaded_audio_is_kept_by_default(tmp_path):
+    done = wait_done(client.post("/api/jobs", json={"video_id": VID}).json()["id"])
+    assert done["stage"] == "done" and (tmp_path / "a.flac").exists()

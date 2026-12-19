@@ -97,10 +97,14 @@ def test_download_reports_progress_and_caches(fake):
     assert not any(c[0] == "download" for c in fake["calls"])
 
 
-def test_download_cancel(fake):
+def test_download_cancel_removes_partial_files(fake):
     fake["info"] = {"id": "dQw4w9WgXcQ", "title": "Song", "duration": 200}
+    yt.AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    part = yt.AUDIO_DIR / "dQw4w9WgXcQ.webm.part"
+    part.write_bytes(b"half")
     with pytest.raises(yt.Cancelled):
         yt.download_audio("dQw4w9WgXcQ", cancelled=lambda: True)
+    assert not part.exists()
 
 
 def test_clean_error_strips_colour_codes():
@@ -153,3 +157,17 @@ def test_js_runtime_is_passed_when_one_is_installed(monkeypatch):
     assert yt._js_runtimes() == {"node": {"path": "/bin/node"}}
     monkeypatch.setattr(yt.shutil, "which", lambda name: None)
     assert yt._js_runtimes() == {}
+
+
+def test_proxy_and_cookies_come_from_the_environment(monkeypatch, tmp_path):
+    monkeypatch.setattr(yt, "ROOT", tmp_path)
+    monkeypatch.delenv("YT_PROXY", raising=False)
+    monkeypatch.delenv("YT_COOKIES", raising=False)
+    plain = yt._base_opts()
+    assert "proxy" not in plain and "cookiefile" not in plain
+
+    monkeypatch.setenv("YT_PROXY", " http://user:pw@proxy.example:8080 ")
+    monkeypatch.setenv("YT_COOKIES", "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tX\tY\n")
+    opts = yt._base_opts()
+    assert opts["proxy"] == "http://user:pw@proxy.example:8080"
+    assert open(opts["cookiefile"], encoding="utf-8").read().startswith("# Netscape HTTP Cookie File")

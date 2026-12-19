@@ -6,6 +6,7 @@ then open http://localhost:8000
 """
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -20,7 +21,8 @@ from . import transcribe as tx
 from . import youtube as yt
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
-MAX_UPLOAD = 200 * 1024 * 1024
+# PIANO_MAX_UPLOAD_MB: the cloud sets it below Cloudflare's request size limit.
+MAX_UPLOAD = int(os.environ.get("PIANO_MAX_UPLOAD_MB", "200")) * 1024 * 1024
 
 app = FastAPI(title="Piano Trainer")
 
@@ -31,6 +33,18 @@ async def revalidate(request, call_next):
     response = await call_next(request)
     response.headers.setdefault("Cache-Control", "no-cache")
     return response
+
+
+@app.get("/health")
+def health():
+    """Cheap readiness check (the Cloudflare Worker polls it while the container starts)."""
+    return {"ok": True}
+
+
+@app.get("/api/auth")
+def auth():
+    # Locally there is no password. In the cloud the Worker answers this itself and checks the token.
+    return {"ok": True, "required": False}
 
 
 @app.get("/api/status")
@@ -64,7 +78,7 @@ def transcribe(
         with open(src, "wb") as f:
             shutil.copyfileobj(file.file, f)
         if src.stat().st_size > MAX_UPLOAD:
-            raise HTTPException(413, "file too large (200 MB max)")
+            raise HTTPException(413, f"file too large ({MAX_UPLOAD // 2**20} MB max)")
         try:
             midi, used = tx.transcribe_file(src, separate=separate, engine=engine)
         except Exception as e:  # surface model/audio errors to the UI
@@ -99,7 +113,38 @@ def start_job(req: JobRequest):
         raise HTTPException(400, f"engine {req.engine!r} is not installed on the server")
     if req.separate and not tx.engine_status()["demucs"]:
         raise HTTPException(400, "Demucs is not installed on the server")
-    return jobs.start(req.video_id, req.engine, req.separate).view()
+    try:
+        return jobs.start(req.video_id, req.engine, req.separate).view()
+    except jobs.Busy as e:
+        raise HTTPException(429, str(e)) from e
+
+
+@app.post("/api/jobs/file")
+def start_file_job(file: UploadFile = File(...), separate: bool = Form(False), engine: str = Form(tx.DEFAULT_ENGINE)):
+    """Transcribe an uploaded file as a job the browser polls, like a YouTube song.
+
+    (/api/transcribe does the same in one long request, which Cloudflare cuts off after 100 s.)
+    """
+    if engine not in tx.ENGINES:
+        raise HTTPException(400, f"engine must be one of {tx.ENGINES}")
+    if not tx.engine_status().get(engine):
+        raise HTTPException(400, f"engine {engine!r} is not installed on the server")
+    if separate and not tx.engine_status()["demucs"]:
+        raise HTTPException(400, "Demucs is not installed on the server")
+
+    workdir = Path(tempfile.mkdtemp(prefix="upload-"))
+    try:
+        src = workdir / f"upload{Path(file.filename or 'audio').suffix or '.wav'}"
+        with open(src, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        if src.stat().st_size > MAX_UPLOAD:
+            raise HTTPException(413, f"file too large ({MAX_UPLOAD // 2**20} MB max)")
+        return jobs.start(engine=engine, separate=separate, source=src, title=file.filename or "song", workdir=workdir).view()
+    except BaseException as e:  # the job removes the folder itself once it has started
+        shutil.rmtree(workdir, ignore_errors=True)
+        if isinstance(e, jobs.Busy):
+            raise HTTPException(429, str(e)) from e
+        raise
 
 
 def _job(job_id: str) -> jobs.Job:
