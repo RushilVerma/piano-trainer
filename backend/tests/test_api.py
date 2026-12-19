@@ -9,6 +9,7 @@ from backend import app as app_mod
 from backend import jobs
 from backend import transcribe as tx
 from backend import youtube as yt
+from backend.version import VERSION_FILE
 
 VID = "dQw4w9WgXcQ"
 client = TestClient(app_mod.app)
@@ -144,5 +145,7 @@ def test_upload_job_validates_and_limits_size(monkeypatch):
     assert not jobs._jobs
 
 
-def test_health_identifies_the_app():
-    assert client.get("/health").json() == {"ok": True, "app": "piano-trainer"}
+def test_health_identifies_the_app_and_its_version():
+    body = client.get("/health").json()
+    assert body["ok"] is True and body["app"] == "piano-trainer"
+    assert body["version"] == VERSION_FILE.read_text().strip()

@@ -6,7 +6,10 @@ $pyDir = Join-Path $root "python"
 $app = Join-Path $root "app"
 $python = Join-Path $pyDir "python.exe"
 $marker = Join-Path $root ".setup-done"
-$host.UI.RawUI.WindowTitle = "Piano Trainer (close this window to quit)"
+$versionFile = Join-Path $app "VERSION"
+$version = "dev"
+if (Test-Path $versionFile) { $version = (Get-Content $versionFile -TotalCount 1).Trim() }
+$host.UI.RawUI.WindowTitle = "Piano Trainer v$version (close this window to quit)"
 
 if (-not (Test-Path $marker)) {
     Write-Host "First start: installing what Piano Trainer needs. This takes 10-20 minutes, once." -ForegroundColor Yellow
@@ -59,7 +62,7 @@ if (-not (Test-Path $stamp) -or ((Get-Date) - (Get-Item $stamp).LastWriteTime).T
     } catch { Write-Host "Could not update yt-dlp (no internet?). Carrying on." }
 }
 
-Write-Host "Starting Piano Trainer on port $port ..."
+Write-Host "Starting Piano Trainer v$version on port $port ..."
 $server = Start-Process $python -ArgumentList "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", $port `
     -WorkingDirectory $app -NoNewWindow -PassThru
 

@@ -3,6 +3,8 @@
 Turn a song into piano notes and practice it with a falling-notes view.
 Uses pretrained open-source models; nothing is trained from scratch.
 
+Current version: see [VERSION](VERSION). What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+
 ## Demo
 
 **Desktop app** (search, upload, practice). The recording is sped up 2x while the notes are written; the
@@ -45,7 +47,7 @@ only when the local backend is running (the page asks `/health`); anywhere else 
 
 ### Desktop app
 
-Download `PianoTrainer-windows.zip`, unzip it anywhere, and double-click **Start Piano Trainer.bat**.
+Download `PianoTrainer-windows-v<version>.zip`, unzip it anywhere, and double-click **Start Piano Trainer.bat**.
 The first start installs Python, PyTorch (CUDA if an NVIDIA GPU is found, otherwise CPU) and the models into
 the same folder, which takes a while; later starts open at once. See `desktop/README.txt` (shipped in the zip).
 The installer is unsigned, so Windows SmartScreen may warn: choose *More info* > *Run anyway*.
@@ -77,14 +79,28 @@ python -m venv .venv
 
 ### Publishing the website
 
-The website is the `frontend/` folder: plain static files, no build step. Upload that folder to Cloudflare
-Pages (or any static host) yourself. Cloudflare's free plan is enough.
+The website is the `frontend/` folder: plain static files, no build step. Cloudflare's free plan is enough, and
+any static host works. Two ways to publish it:
 
-1. Build the installer into the folder you will upload: `.venv\Scripts\python -m desktop.build_zip`
-   writes `frontend/downloads/PianoTrainer-windows.zip` (about 50 KB; git ignores it).
-2. Upload `frontend/`. `frontend/_headers` sets a few security headers on Cloudflare Pages.
-3. The download button's address is `downloadUrl` in `frontend/config.js`; change it to host the zip elsewhere
-   (a GitHub release, for instance).
+- **Upload by hand:** upload the `frontend/` folder.
+- **Git-connected Cloudflare deploy:** `wrangler.jsonc` points the Worker `piano-trainer` at `frontend/`. Leave the
+  build command empty and use the default deploy command, `npx wrangler deploy`. The zip is committed, so
+  nothing has to be built.
+
+**Releasing a new version**
+
+1. Add an entry to `CHANGELOG.md`, and change the number in the `VERSION` file (`1.2.3` form). A test fails
+   if the newest changelog entry and `VERSION` disagree.
+2. Run `.venv\Scripts\python -m desktop.build_zip`. It writes
+   `frontend/downloads/PianoTrainer-windows-v<version>.zip` (about 50 KB), deletes the older zip, and rewrites
+   `frontend/config.js` so the download button points at the new file.
+3. Commit `CHANGELOG.md`, `VERSION`, `frontend/config.js` and the zip together, then publish (push, or upload `frontend/`).
+   `frontend/_headers` sets a few security headers on Cloudflare.
+
+Rebuild whenever `backend/`, `frontend/` or `desktop/` change, because the zip holds a copy of the app. The
+version shows in the page (Settings, and on the download button), in `/health`, in the launcher window title
+and in `README.txt` inside the zip. To host the zip elsewhere (a GitHub release, for instance), put its full
+address in `downloadUrl` in `frontend/config.js` after building.
 
 The page loads Tone.js, @tonejs/midi, TensorFlow.js and Basic Pitch (with its model) from jsDelivr, and the
 piano samples from the internet.

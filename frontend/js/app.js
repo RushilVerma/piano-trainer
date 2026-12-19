@@ -4,7 +4,7 @@ import { parseMidi, fitSong, bestOctaveShift, demoSong } from "./song.js";
 import { Renderer, lowerBound } from "./renderer.js";
 import { KeyboardAudio } from "./audio.js";
 import { api } from "./api.js";
-import { detectMode } from "./mode.js";
+import { detectApp, versionLine } from "./mode.js";
 import { VOICES, DEFAULT_VOICE, voiceById, stepVoice } from "./voices.js";
 import { LiveInput } from "./input.js";
 
@@ -682,9 +682,12 @@ window.addEventListener("keydown", (e) => {
 // ------------------------------------------------------------------ start
 
 // The same page is the desktop app (a backend is serving it) or the website (static files only).
-const mode = await detectMode();
+const { mode, version: appVersion } = await detectApp();
 document.body.dataset.mode = mode;
-for (const a of document.querySelectorAll(".downloadApp")) a.href = (window.PIANO_CONFIG || {}).downloadUrl || "#";
+const siteConfig = window.PIANO_CONFIG || {};
+for (const a of document.querySelectorAll(".downloadApp")) a.href = siteConfig.downloadUrl || "#";
+for (const s of document.querySelectorAll(".dlver")) s.textContent = siteConfig.version ? ` (v${siteConfig.version})` : "";
+$("versionLine").textContent = versionLine(mode, appVersion, siteConfig.version);
 
 syncControls();
 refit();

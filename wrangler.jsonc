@@ -1,0 +1,6 @@
+{
+  // Cloudflare deploy: the website is the static files in frontend/. There is no Worker code.
+  "name": "piano-trainer",
+  "compatibility_date": "2026-12-19",
+  "assets": { "directory": "./frontend" }
+}
