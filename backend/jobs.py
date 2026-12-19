@@ -1,0 +1,84 @@
+"""Background jobs: download a YouTube song's audio, then transcribe it to MIDI.
+
+The browser starts a job, then polls it for progress (stage, download share, time).
+Jobs live in memory only; a server restart forgets them.
+"""
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import transcribe as tx
+from . import youtube as yt
+
+MAX_JOBS = 20  # finished jobs kept for the browser to collect
+
+
+@dataclass
+class Job:
+    id: str
+    video_id: str
+    engine: str
+    separate: bool
+    stage: str = "queued"  # queued, downloading, transcribing, done, error, cancelled
+    title: str = ""
+    download: float = 0.0  # 0..1
+    error: str = ""
+    midi: Path | None = None
+    engine_used: str = ""
+    started: float = field(default_factory=time.monotonic)
+    cancel: threading.Event = field(default_factory=threading.Event)
+
+    def view(self) -> dict:
+        return {
+            "id": self.id, "stage": self.stage, "title": self.title, "download": round(self.download, 3),
+            "error": self.error, "engine": self.engine_used, "elapsed": round(time.monotonic() - self.started, 1),
+        }
+
+
+_jobs: dict[str, Job] = {}
+_lock = threading.Lock()
+
+
+def get(job_id: str) -> Job | None:
+    return _jobs.get(job_id)
+
+
+def start(video_id: str, engine: str = "auto", separate: bool = False, *, run_in_thread: bool = True) -> Job:
+    job = Job(uuid.uuid4().hex[:12], video_id, engine, separate)
+    with _lock:
+        while len(_jobs) >= MAX_JOBS:
+            _jobs.pop(next(iter(_jobs)))
+        _jobs[job.id] = job
+    if run_in_thread:
+        threading.Thread(target=run, args=(job,), daemon=True).start()
+    else:
+        run(job)
+    return job
+
+
+def cancel(job: Job) -> None:
+    job.cancel.set()
+    if job.stage not in ("done", "error"):
+        job.stage = "cancelled"
+
+
+def run(job: Job) -> None:
+    try:
+        job.stage = "downloading"
+        src, job.title = yt.download_audio(job.video_id, lambda p: setattr(job, "download", p), job.cancel.is_set)
+        if job.cancel.is_set():
+            return
+        job.stage = "transcribing"
+        midi, used = tx.transcribe_file(src, separate=job.separate, engine=job.engine)
+        if job.cancel.is_set():  # a model run cannot be interrupted; its result is dropped
+            return
+        job.midi, job.engine_used, job.stage = midi, used, "done"
+    except yt.Cancelled:
+        job.stage = "cancelled"
+    except Exception as e:  # shown to the user on the loading page
+        job.error = str(e) if isinstance(e, yt.YoutubeError) else f"{type(e).__name__}: {e}"
+        job.stage = "error"

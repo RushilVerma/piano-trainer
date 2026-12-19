@@ -13,8 +13,11 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
+from . import jobs
 from . import transcribe as tx
+from . import youtube as yt
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 MAX_UPLOAD = 200 * 1024 * 1024
@@ -69,6 +72,62 @@ def transcribe(
 
     name = Path(file.filename or "song").stem + ".mid"
     return FileResponse(midi, media_type="audio/midi", filename=name, headers={"X-Engine": used})
+
+
+@app.get("/api/search")
+def search(q: str = "", instrument: str = "piano"):
+    # The query sent to YouTube is the user's words plus the instrument, e.g. "song piano".
+    try:
+        return yt.search(q, instrument)
+    except yt.YoutubeError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+class JobRequest(BaseModel):
+    video_id: str
+    engine: str = "auto"
+    separate: bool = False
+
+
+@app.post("/api/jobs")
+def start_job(req: JobRequest):
+    if not yt.VIDEO_ID.match(req.video_id):
+        raise HTTPException(400, "That is not a YouTube video id.")
+    if req.engine not in tx.ENGINES:
+        raise HTTPException(400, f"engine must be one of {tx.ENGINES}")
+    if not tx.engine_status().get(req.engine):
+        raise HTTPException(400, f"engine {req.engine!r} is not installed on the server")
+    if req.separate and not tx.engine_status()["demucs"]:
+        raise HTTPException(400, "Demucs is not installed on the server")
+    return jobs.start(req.video_id, req.engine, req.separate).view()
+
+
+def _job(job_id: str) -> jobs.Job:
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job (the server may have restarted).")
+    return job
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    return _job(job_id).view()
+
+
+@app.delete("/api/jobs/{job_id}")
+def cancel_job(job_id: str):
+    job = _job(job_id)
+    jobs.cancel(job)
+    return job.view()
+
+
+@app.get("/api/jobs/{job_id}/midi")
+def job_midi(job_id: str):
+    job = _job(job_id)
+    if job.stage != "done" or not job.midi:
+        raise HTTPException(409, "The song is not ready yet.")
+    return FileResponse(job.midi, media_type="audio/midi", filename=f"{job.title or job.video_id}.mid",
+                        headers={"X-Engine": job.engine_used})
 
 
 app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")

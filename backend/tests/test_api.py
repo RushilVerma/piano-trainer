@@ -1,0 +1,97 @@
+"""Tests for the search and job endpoints. Download and transcription are replaced by fakes."""
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import app as app_mod
+from backend import jobs
+from backend import transcribe as tx
+from backend import youtube as yt
+
+VID = "dQw4w9WgXcQ"
+client = TestClient(app_mod.app)
+
+
+@pytest.fixture(autouse=True)
+def fakes(monkeypatch, tmp_path):
+    midi = tmp_path / "song.mid"
+    midi.write_bytes(b"MThd")
+    state = {"error": None}
+
+    def download(video_id, on_progress=None, cancelled=lambda: False):
+        if state["error"]:
+            raise yt.YoutubeError(state["error"], 502)
+        on_progress and on_progress(1.0)
+        return tmp_path / "a.flac", "A Song"
+
+    monkeypatch.setattr(yt, "download_audio", download)
+    monkeypatch.setattr(tx, "transcribe_file", lambda src, separate, engine: (midi, "transkun"))
+    monkeypatch.setattr(tx, "engine_status", lambda: {"auto": True, "transkun": True, "bytedance": True,
+                                                      "cover_full": True, "demucs": True})
+    jobs._jobs.clear()
+    return state
+
+
+def wait_done(job_id):
+    for _ in range(100):
+        v = client.get(f"/api/jobs/{job_id}").json()
+        if v["stage"] in ("done", "error", "cancelled"):
+            return v
+        time.sleep(0.02)
+    raise AssertionError("job never finished")
+
+
+def test_search_passes_instrument(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(yt, "search", lambda q, instrument: seen.update(q=q, i=instrument) or {"query": "x", "results": []})
+    assert client.get("/api/search", params={"q": "song", "instrument": "keyboard"}).status_code == 200
+    assert seen == {"q": "song", "i": "keyboard"}
+
+
+def test_search_errors_use_their_status(monkeypatch):
+    def boom(q, instrument):
+        raise yt.YoutubeError("YouTube search failed: x", 502)
+    monkeypatch.setattr(yt, "search", boom)
+    assert client.get("/api/search", params={"q": "song"}).status_code == 502
+    assert client.get("/api/search", params={"q": ""}).status_code in (400, 502)
+
+
+def test_job_runs_and_serves_midi():
+    r = client.post("/api/jobs", json={"video_id": VID})
+    assert r.status_code == 200
+    done = wait_done(r.json()["id"])
+    assert done["stage"] == "done" and done["title"] == "A Song" and done["engine"] == "transkun"
+    m = client.get(f"/api/jobs/{done['id']}/midi")
+    assert m.status_code == 200 and m.content == b"MThd" and m.headers["x-engine"] == "transkun"
+
+
+def test_midi_before_done_is_409():
+    job = jobs.Job("abc", VID, "auto", False)
+    jobs._jobs["abc"] = job
+    assert client.get("/api/jobs/abc/midi").status_code == 409
+
+
+def test_download_error_is_reported(fakes):
+    fakes["error"] = "Download failed: blocked"
+    done = wait_done(client.post("/api/jobs", json={"video_id": VID}).json()["id"])
+    assert done["stage"] == "error" and "blocked" in done["error"]
+
+
+def test_bad_requests():
+    assert client.post("/api/jobs", json={"video_id": "nope"}).status_code == 400
+    assert client.post("/api/jobs", json={"video_id": VID, "engine": "magic"}).status_code == 400
+    assert client.get("/api/jobs/missing").status_code == 404
+
+
+def test_cancel_marks_job_and_drops_result():
+    job = jobs.Job("c1", VID, "auto", False, stage="transcribing")
+    jobs._jobs["c1"] = job
+    assert client.delete("/api/jobs/c1").json()["stage"] == "cancelled"
+    assert job.cancel.is_set()
+
+
+def test_old_jobs_are_forgotten(monkeypatch):
+    monkeypatch.setattr(jobs, "MAX_JOBS", 2)
+    ids = [jobs.start(VID, run_in_thread=False).id for _ in range(3)]
+    assert jobs.get(ids[0]) is None and jobs.get(ids[2]) is not None
